@@ -1,6 +1,7 @@
 import { Component, OnInit, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { environment } from '../../environments/environment';
 import { AuthService } from '../../services/auth';
 
 interface ChatMessage {
@@ -75,9 +76,8 @@ export class Chat implements OnInit {
   async callAI(userMessage: string): Promise<string> {
     // Groq API (Free tier: 14,400 requests/day)
     // Get free API key from: https://console.groq.com/
-    // IMPORTANT: Replace with your own API key or use environment variables
-    // For production, use environment variables: process.env['GROQ_API_KEY']
-    const apiKey = ''; // Add your Groq API key here or use environment variables
+    // API key is stored in environment files (src/environments/environment.ts)
+    const apiKey = environment.groqApiKey;
     
     try {
       // Build conversation context
