@@ -114,6 +114,16 @@ npm install -g @angular/cli
 4. **Open your browser**
    Navigate to `http://localhost:4200/`
 
+5. **Configure AI Assistant (Optional)**
+   To use the AI Assistant feature, you'll need to add your Groq API key:
+   - Get a free API key from [Groq Console](https://console.groq.com/)
+   - Open `src/app/pages/chat/chat.ts`
+   - Replace the empty `apiKey` variable with your API key:
+     ```typescript
+     const apiKey = 'your-groq-api-key-here';
+     ```
+   - Or use environment variables for production deployments
+
 The application will automatically reload when you modify source files.
 
 ## 💻 Usage
