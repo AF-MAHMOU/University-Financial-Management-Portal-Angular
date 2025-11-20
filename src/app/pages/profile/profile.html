@@ -1,0 +1,217 @@
+<div class="profile-wrapper">
+
+  <div class="profile-header">
+    <h1 class="page-title">Profile Settings</h1>
+    <p class="page-subtitle">Manage your account information and preferences</p>
+  </div>
+
+  <div class="profile-grid">
+    
+    <!-- LEFT COLUMN: Profile Information -->
+    <div class="profile-section profile-info-section">
+      <div class="section-header">
+        <div class="section-title-group">
+          <h2 class="section-title">Personal Information</h2>
+          <p class="section-subtitle">Update your basic profile details</p>
+        </div>
+      </div>
+      
+      <div class="section-content">
+        <div class="profile-header-card">
+          <div class="avatar-section">
+            <div class="avatar-wrapper" (click)="triggerFileInput()">
+              <div class="avatar" *ngIf="!imagePreview && (!user?.picture || !user.picture.startsWith('data:'))">
+                {{ initials }}
+              </div>
+              <img *ngIf="imagePreview || (user?.picture && user.picture.startsWith('data:'))" 
+                   [src]="imagePreview || user.picture" 
+                   alt="Profile Picture" 
+                   class="avatar-image" />
+              <div class="avatar-overlay">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" stroke="currentColor" stroke-width="2"/>
+                  <circle cx="12" cy="13" r="4" stroke="currentColor" stroke-width="2"/>
+                </svg>
+                <span>Change Photo</span>
+              </div>
+              <input
+                type="file"
+                #fileInput
+                (change)="onFileSelected($event)"
+                accept="image/*"
+                style="display: none"
+                id="profile-picture-upload"
+              />
+            </div>
+            <div class="avatar-info">
+              <h2 class="name">{{ user?.name }}</h2>
+              <p class="username">@{{ user?.username }}</p>
+            </div>
+          </div>
+          <span class="role-badge" [ngClass]="user?.role">
+            {{ user?.role }}
+          </span>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-row">
+            <div class="info-item">
+              <span class="label">Full Name</span>
+              <span class="value">{{ user?.name }}</span>
+            </div>
+          </div>
+
+          <div class="info-row">
+            <div class="info-item">
+              <span class="label">Username</span>
+              <span class="value">@{{ user?.username }}</span>
+            </div>
+          </div>
+
+          <div class="info-row">
+            <div class="info-item">
+              <span class="label">Role</span>
+              <span class="value role-value">{{ user?.role }}</span>
+            </div>
+          </div>
+
+          <div class="info-row">
+            <div class="info-item">
+              <span class="label">Email Address</span>
+              <span class="value">{{ user?.email }}</span>
+            </div>
+            <button class="action-btn" (click)="showChangeEmail = !showChangeEmail">
+              <span>{{ showChangeEmail ? 'Cancel' : 'Change' }}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M12 16L16 12M16 12L12 8M16 12H8" stroke="currentColor" stroke-width="2"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Change Email Form -->
+          <div class="form-card" *ngIf="showChangeEmail">
+            <h3 class="form-title">Change Email Address</h3>
+            <div class="input-group">
+              <label>New Email Address</label>
+              <input type="email" [(ngModel)]="newEmail" placeholder="Enter new email address" />
+            </div>
+            <button class="primary-btn" (click)="changeEmail()">
+              <span>Update Email</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="info-row">
+            <div class="info-item">
+              <span class="label">Password</span>
+              <span class="value">••••••••</span>
+            </div>
+            <button class="action-btn" (click)="showChangePassword = !showChangePassword">
+              <span>{{ showChangePassword ? 'Cancel' : 'Change' }}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M12 16L16 12M16 12L12 8M16 12H8" stroke="currentColor" stroke-width="2"/>
+              </svg>
+            </button>
+          </div>
+
+          <!-- Change Password Form -->
+          <div class="form-card" *ngIf="showChangePassword">
+            <h3 class="form-title">Change Password</h3>
+            <div class="input-group">
+              <label>Current Password</label>
+              <input type="password" [(ngModel)]="currentPassword" placeholder="Enter current password" />
+            </div>
+            <div class="input-group">
+              <label>New Password</label>
+              <input type="password" [(ngModel)]="newPassword" placeholder="Enter new password" />
+            </div>
+            <div class="input-group">
+              <label>Confirm New Password</label>
+              <input type="password" [(ngModel)]="confirmPassword" placeholder="Confirm new password" />
+            </div>
+            <button class="primary-btn" (click)="changePassword()">
+              <span>Update Password</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+            </button>
+            <p class="error-message" *ngIf="passwordError">{{ passwordError }}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN: Payment Methods (Students only) -->
+    <div class="profile-section payment-section" *ngIf="user?.role !== 'admin'">
+      <div class="section-header">
+        <div class="section-title-group">
+          <h2 class="section-title">Payment Methods</h2>
+          <p class="section-subtitle">Manage your saved payment options</p>
+        </div>
+        <button class="section-action-btn" routerLink="/edit-profile">
+          <span>Manage</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M9 18l6-6-6-6" stroke="currentColor" stroke-width="2"/>
+          </svg>
+        </button>
+      </div>
+      
+      <div class="section-content">
+        <div class="payment-methods-list" *ngIf="user?.paymentMethods && user.paymentMethods.length > 0">
+          <div class="payment-method-card" *ngFor="let method of user.paymentMethods">
+            <div class="payment-method-header">
+              <div class="method-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <rect x="2" y="5" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2"/>
+                  <path d="M2 10h20" stroke="currentColor" stroke-width="2"/>
+                </svg>
+              </div>
+              <div class="method-info">
+                <div class="method-card-number">**** **** **** {{ getLastFour(method.cardNumber) }}</div>
+                <div class="method-address">{{ method.address }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="empty-state" *ngIf="!user?.paymentMethods || user.paymentMethods.length === 0">
+          <div class="empty-icon">
+            <svg width="48" height="48" viewBox="0 0 24 24" fill="none">
+              <rect x="2" y="5" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2"/>
+              <path d="M2 10h20" stroke="currentColor" stroke-width="2"/>
+            </svg>
+          </div>
+          <h3>No payment methods</h3>
+          <p>You haven't added any payment methods yet.</p>
+          <button class="secondary-btn" routerLink="/edit-profile">
+            <span>Add Payment Method</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M12 5v14m-7-7h14" stroke="currentColor" stroke-width="2"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM: Logout Button -->
+    <div class="action-section">
+      <div class="action-card">
+        <div class="action-content">
+          <div class="action-info">
+            <h3>Ready to leave?</h3>
+            <p>Sign out of your account. You can always sign back in anytime.</p>
+          </div>
+          <button class="logout-btn" (click)="logout()">
+            <span>Sign Out</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>

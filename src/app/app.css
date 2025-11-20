@@ -1,0 +1,58 @@
+:root {
+  --bg-primary: #0f172a;
+  --bg-secondary: #111827;
+  --bg-panel: #1e293b;
+  --text-main: #e5e7eb;
+  --text-muted: #94a3b8;
+  --accent: #3b82f6;
+  --bg-glass: rgba(30, 41, 59, 0.45);
+  --border-light: rgba(255,255,255,0.08);
+  --radius: 8px;
+  --shadow: 0 6px 30px rgba(0,0,0,0.25);
+}
+
+.app-root {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding-top: 70px; /* Account for fixed navbar */
+}
+
+.app-body {
+  display: flex;
+  flex: 1;
+  position: relative;
+  height: calc(100vh - 70px); /* Full height minus navbar */
+}
+
+.app-main {
+  flex: 1;
+  padding: 2rem;
+  overflow-y: auto;
+  margin-left: 260px; /* Default sidebar width when open */
+  transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  height: calc(100vh - 70px); /* Full height minus navbar */
+  width: calc(100% - 260px); /* Ensure full width calculation */
+}
+
+/* When sidebar is collapsed, adjust margin */
+.app-body:has(.app-sidebar.collapsed) .app-main {
+  margin-left: 70px;
+  width: calc(100% - 70px);
+}
+
+/* Fallback for browsers that don't support :has() */
+@supports not selector(:has(*)) {
+  .app-main {
+    margin-left: var(--sidebar-width, 260px);
+    width: calc(100% - var(--sidebar-width, 260px));
+  }
+}
+
+/* Responsive: on mobile, sidebar overlays */
+@media (max-width: 768px) {
+  .app-main {
+    margin-left: 0 !important;
+    width: 100% !important;
+  }
+}

@@ -1,0 +1,54 @@
+<div class="chat-wrapper">
+  <div class="chat-header">
+    <h1 class="page-title">AI Assistant</h1>
+    <p class="page-subtitle">Get help with your university portal</p>
+  </div>
+
+  <div class="chat-container" #chatContainer>
+    <div class="messages-list">
+      <div 
+        *ngFor="let message of messages" 
+        class="message"
+        [class.user-message]="message.role === 'user'"
+        [class.assistant-message]="message.role === 'assistant'"
+      >
+        <div class="message-content">
+          <div class="message-text">{{ message.content }}</div>
+          <div class="message-time">{{ formatTime(message.timestamp) }}</div>
+        </div>
+      </div>
+      
+      <div class="loading-indicator" *ngIf="isLoading">
+        <div class="typing-dots">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chat-input-container">
+    <form (ngSubmit)="sendMessage()" class="chat-form">
+      <input
+        type="text"
+        [(ngModel)]="currentMessage"
+        name="message"
+        placeholder="Type your message..."
+        class="chat-input"
+        [disabled]="isLoading"
+      />
+      <button 
+        type="submit" 
+        class="send-btn"
+        [disabled]="!currentMessage.trim() || isLoading"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </form>
+    <p class="chat-note">💡 AI Assistant (Free Mode). For enhanced AI responses, add your free Groq API key. <a href="https://console.groq.com/" target="_blank" class="api-link">Get free API key →</a></p>
+  </div>
+</div>
+

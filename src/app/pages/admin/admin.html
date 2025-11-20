@@ -1,0 +1,196 @@
+<div class="admin-wrapper">
+  <div class="admin-header">
+    <h1 class="page-title">Admin Dashboard</h1>
+    <p class="page-subtitle">Manage accounting personnel approvals</p>
+  </div>
+
+  <div class="admin-content">
+    <!-- Pending Approvals Section -->
+    <div class="card pending-approvals-card">
+      <h2 class="section-title">Pending Approvals</h2>
+      <p class="section-subtitle">Accounting personnel awaiting approval</p>
+
+      <div class="pending-list" *ngIf="pendingUsers.length > 0">
+        <div class="pending-item" *ngFor="let user of pendingUsers">
+          <div class="user-info">
+            <div class="user-avatar">
+              <span *ngIf="!user.picture">{{ user.name.charAt(0) }}</span>
+              <img *ngIf="user.picture && user.picture.startsWith('data:')" [src]="user.picture" alt="Avatar" />
+            </div>
+            <div class="user-details">
+              <h3 class="user-name">{{ user.name }}</h3>
+              <p class="user-username">@{{ user.username }}</p>
+              <p class="user-email">{{ user.email }}</p>
+            </div>
+          </div>
+          <div class="user-actions">
+            <button class="approve-btn" (click)="approveUser(user.username)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              Approve
+            </button>
+            <button class="reject-btn" (click)="rejectUser(user.username)">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              </svg>
+              Reject
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="empty-state" *ngIf="pendingUsers.length === 0">
+        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" class="empty-icon">
+          <path d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" stroke="currentColor" stroke-width="2"/>
+        </svg>
+        <p>No pending approvals</p>
+        <p class="empty-subtitle">All accounting personnel have been processed</p>
+      </div>
+    </div>
+
+    <!-- User Management Section -->
+    <div class="card user-management-card">
+      <h2 class="section-title">User Management</h2>
+      <p class="section-subtitle">Manage all users, change roles, and delete accounts</p>
+
+      <!-- Filters -->
+      <div class="filters-row">
+        <div class="search-box">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" class="search-icon">
+            <circle cx="11" cy="11" r="8" stroke="currentColor" stroke-width="2"/>
+            <path d="m21 21-4.35-4.35" stroke="currentColor" stroke-width="2"/>
+          </svg>
+          <input 
+            type="text" 
+            placeholder="Search by name, username, or email..." 
+            [(ngModel)]="searchTerm"
+            (input)="onSearchChange()"
+            class="search-input"
+          />
+        </div>
+        <select 
+          [(ngModel)]="selectedRole" 
+          (change)="onRoleFilterChange()"
+          class="role-filter"
+        >
+          <option value="all">All Roles</option>
+          <option value="admin">Admin</option>
+          <option value="accounting">Accounting</option>
+          <option value="student">Student</option>
+        </select>
+      </div>
+
+      <!-- Users Table -->
+      <div class="users-table-wrapper" *ngIf="filteredUsers.length > 0">
+        <table class="users-table">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th>Email</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let user of filteredUsers" [class.current-user]="user.username === currentUsername">
+              <td>
+                <div class="user-cell">
+                  <div class="user-avatar-small">
+                    <span *ngIf="!user.picture">{{ user.name.charAt(0) }}</span>
+                    <img *ngIf="user.picture && user.picture.startsWith('data:')" [src]="user.picture" alt="Avatar" />
+                  </div>
+                  <div class="user-info-cell">
+                    <div class="user-name-cell">{{ user.name }}</div>
+                    <div class="user-username-cell">@{{ user.username }}</div>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div *ngIf="editingUser !== user.username" class="role-display">
+                  <span [class]="'role-badge ' + getRoleBadgeClass(user.role)">
+                    {{ user.role }}
+                  </span>
+                </div>
+                <div *ngIf="editingUser === user.username" class="role-edit">
+                  <select [(ngModel)]="newRole" class="role-select">
+                    <option value="student">Student</option>
+                    <option value="accounting">Accounting</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+              </td>
+              <td>
+                <span *ngIf="user.status" [class]="'status-badge ' + getStatusBadgeClass(user.status)">
+                  {{ user.status }}
+                </span>
+                <span *ngIf="!user.status" class="status-badge status-badge-default">-</span>
+              </td>
+              <td class="email-cell">{{ user.email }}</td>
+              <td>
+                <div class="action-buttons-cell">
+                  <button 
+                    *ngIf="editingUser !== user.username"
+                    class="edit-btn" 
+                    (click)="startEditRole(user)"
+                    [disabled]="user.username === currentUsername"
+                    title="Change Role"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                      <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="2"/>
+                      <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" stroke="currentColor" stroke-width="2"/>
+                    </svg>
+                    Edit
+                  </button>
+                  <button 
+                    *ngIf="editingUser === user.username"
+                    class="save-btn" 
+                    (click)="saveRoleChange(user.username)"
+                    title="Save Changes"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                      <path d="M20 6L9 17l-5-5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                    Save
+                  </button>
+                  <button 
+                    *ngIf="editingUser === user.username"
+                    class="cancel-btn" 
+                    (click)="cancelEditRole()"
+                    title="Cancel"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                      <path d="M18 6L6 18M6 6l12 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    </svg>
+                    Cancel
+                  </button>
+                  <button 
+                    class="delete-btn" 
+                    (click)="deleteUser(user.username)"
+                    [disabled]="user.username === currentUsername"
+                    title="Delete User"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                      <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" stroke="currentColor" stroke-width="2"/>
+                    </svg>
+                    Delete
+                  </button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="empty-state" *ngIf="filteredUsers.length === 0">
+        <svg width="64" height="64" viewBox="0 0 24 24" fill="none" class="empty-icon">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0z" stroke="currentColor" stroke-width="2"/>
+        </svg>
+        <p>No users found</p>
+        <p class="empty-subtitle">Try adjusting your search or filter criteria</p>
+      </div>
+    </div>
+  </div>
+</div>
+

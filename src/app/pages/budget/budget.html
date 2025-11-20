@@ -1,0 +1,184 @@
+<div class="budget-wrapper">
+
+  <h1 class="page-title">Department Budget Dashboard</h1>
+
+  <!-- Income Management -->
+  <div class="management-section">
+    <h2 class="section-title">Income Management</h2>
+    <div class="card">
+      <form (ngSubmit)="addIncome()" class="form-row">
+        <input
+          type="text"
+          [(ngModel)]="newIncome.description"
+          name="incomeDesc"
+          placeholder="Income description"
+          required
+        />
+        <input
+          type="number"
+          [(ngModel)]="newIncome.amount"
+          name="incomeAmount"
+          placeholder="Amount (EGP)"
+          min="0"
+          step="0.01"
+          required
+        />
+        <input
+          type="date"
+          [(ngModel)]="newIncome.date"
+          name="incomeDate"
+          required
+        />
+        <button type="submit" class="btn-add">Add Income</button>
+      </form>
+    </div>
+
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th>Description</th>
+            <th>Amount</th>
+            <th>Date</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let income of incomes">
+            <td>{{ income.description }}</td>
+            <td>{{ income.amount | currency:'EGP' }}</td>
+            <td>{{ income.date }}</td>
+            <td>
+              <button class="btn-delete" (click)="deleteIncome(income.id)">Delete</button>
+            </td>
+          </tr>
+          <tr *ngIf="incomes.length === 0">
+            <td colspan="4" class="empty-message">No income records</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="total-row">
+            <td><strong>Total Income</strong></td>
+            <td><strong>{{ getTotalIncome() | currency:'EGP' }}</strong></td>
+            <td colspan="2"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- Expense Management -->
+  <div class="management-section">
+    <h2 class="section-title">Expense Management</h2>
+    <div class="card">
+      <form (ngSubmit)="addExpense()" class="form-row">
+        <input
+          type="text"
+          [(ngModel)]="newExpense.description"
+          name="expenseDesc"
+          placeholder="Expense description"
+          required
+        />
+        <input
+          type="number"
+          [(ngModel)]="newExpense.amount"
+          name="expenseAmount"
+          placeholder="Amount (EGP)"
+          min="0"
+          step="0.01"
+          required
+        />
+        <select [(ngModel)]="newExpense.category" name="expenseCategory" required>
+          <option value="">Select Category</option>
+          <option value="Salaries">Salaries</option>
+          <option value="Equipment">Equipment</option>
+          <option value="Training">Training</option>
+          <option value="Utilities">Utilities</option>
+          <option value="Other">Other</option>
+        </select>
+        <select [(ngModel)]="newExpense.department" name="expenseDept" required>
+          <option value="">Select Department</option>
+          <option value="HR">HR</option>
+          <option value="IT">IT</option>
+          <option value="Admin">Admin</option>
+          <option value="Engineering">Engineering</option>
+        </select>
+        <input
+          type="date"
+          [(ngModel)]="newExpense.date"
+          name="expenseDate"
+          required
+        />
+        <button type="submit" class="btn-add">Add Expense</button>
+      </form>
+    </div>
+
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th>Description</th>
+            <th>Amount</th>
+            <th>Category</th>
+            <th>Department</th>
+            <th>Date</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let expense of expenses">
+            <td>{{ expense.description }}</td>
+            <td>{{ expense.amount | currency:'EGP' }}</td>
+            <td>{{ expense.category }}</td>
+            <td>{{ expense.department }}</td>
+            <td>{{ expense.date }}</td>
+            <td>
+              <button class="btn-delete" (click)="deleteExpense(expense.id)">Delete</button>
+            </td>
+          </tr>
+          <tr *ngIf="expenses.length === 0">
+            <td colspan="6" class="empty-message">No expense records</td>
+          </tr>
+        </tbody>
+        <tfoot>
+          <tr class="total-row">
+            <td><strong>Total Expenses</strong></td>
+            <td><strong>{{ getTotalExpenses() | currency:'EGP' }}</strong></td>
+            <td colspan="4"></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="summary-card">
+    <h2 class="section-title">Budget Summary</h2>
+    <div class="summary-grid">
+      <div class="summary-item income">
+        <h3>Total Income</h3>
+        <p class="amount">{{ getTotalIncome() | currency:'EGP' }}</p>
+      </div>
+      <div class="summary-item expense">
+        <h3>Total Expenses</h3>
+        <p class="amount">{{ getTotalExpenses() | currency:'EGP' }}</p>
+      </div>
+      <div class="summary-item balance" [ngClass]="{'positive': getBalance() >= 0, 'negative': getBalance() < 0}">
+        <h3>Balance</h3>
+        <p class="amount">{{ getBalance() | currency:'EGP' }}</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Charts -->
+  <div class="chart-card">
+    <h2 class="chart-title">Expenses by Department</h2>
+    <canvas id="deptChart"></canvas>
+  </div>
+
+  <div class="chart-card">
+    <h2 class="chart-title">Expense Categories Breakdown</h2>
+    <canvas id="categoryChart"></canvas>
+  </div>
+
+</div>

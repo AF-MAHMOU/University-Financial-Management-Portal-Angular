@@ -1,0 +1,97 @@
+<div class="app-sidebar" [class.collapsed]="!isOpen">
+  
+  <!-- Toggle Button Only -->
+  <div class="app-header__logo">
+    <div class="header__pane ml-auto">
+      <button 
+        type="button" 
+        class="hamburger close-sidebar-btn" 
+        (click)="toggleSidebar()"
+        [class.is-active]="isOpen"
+        [attr.title]="isOpen ? 'Collapse Sidebar' : 'Expand Sidebar'"
+      >
+        <span class="hamburger-box">
+          <span class="hamburger-inner"></span>
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Navigation Menu -->
+  <div class="scrollbar-sidebar">
+    <div class="app-sidebar__inner">
+      <ul class="vertical-nav-menu">
+        
+        <!-- Main Navigation -->
+        <li class="app-sidebar__heading" *ngIf="isOpen">Main</li>
+        
+        <li>
+          <a routerLink="/home" routerLinkActive="mm-active" class="main-menu">
+            <i class="metismenu-icon">🏠</i>
+            <span *ngIf="isOpen">Home</span>
+          </a>
+        </li>
+
+        <li>
+          <a routerLink="/profile" routerLinkActive="mm-active" class="main-menu">
+            <i class="metismenu-icon">👤</i>
+            <span *ngIf="isOpen">Profile</span>
+          </a>
+        </li>
+
+        <!-- Logged-in User Navigation -->
+        <ng-container *ngIf="isLoggedIn()">
+          <li>
+            <a routerLink="/chat" routerLinkActive="mm-active" class="main-menu">
+              <i class="metismenu-icon">💬</i>
+              <span *ngIf="isOpen">AI Assistant</span>
+            </a>
+          </li>
+
+          <!-- Student Services -->
+          <li class="app-sidebar__heading" *ngIf="isOpen">Student Services</li>
+          
+          <li>
+            <a routerLink="/student-fees" routerLinkActive="mm-active" class="main-menu">
+              <i class="metismenu-icon">💳</i>
+              <span *ngIf="isOpen">Student Fees</span>
+            </a>
+          </li>
+
+          <!-- Administration (Admin Only) -->
+          <ng-container *ngIf="isAdmin()">
+            <li class="app-sidebar__heading" *ngIf="isOpen">Administration</li>
+            
+            <li>
+              <a routerLink="/admin" routerLinkActive="mm-active" class="main-menu">
+                <i class="metismenu-icon">⚙️</i>
+                <span *ngIf="isOpen">Admin Dashboard</span>
+              </a>
+            </li>
+          </ng-container>
+
+          <!-- Financial Management (Admin and Accounting) -->
+          <ng-container *ngIf="isAdmin() || isAccounting()">
+            <li class="app-sidebar__heading" *ngIf="isOpen">Financial Management</li>
+
+            <li>
+              <a routerLink="/payroll" routerLinkActive="mm-active" class="main-menu">
+                <i class="metismenu-icon">💼</i>
+                <span *ngIf="isOpen">Staff Payroll</span>
+              </a>
+            </li>
+
+            <li>
+              <a routerLink="/budget" routerLinkActive="mm-active" class="main-menu">
+                <i class="metismenu-icon">📊</i>
+                <span *ngIf="isOpen">Department Budget</span>
+              </a>
+            </li>
+          </ng-container>
+        </ng-container>
+
+      </ul>
+    </div>
+  </div>
+
+</div>

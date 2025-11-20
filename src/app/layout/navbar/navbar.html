@@ -1,0 +1,36 @@
+<header class="navbar">
+
+  <div class="left">
+    <img [src]="logoUrl" alt="GIU Logo" class="logo-img" />
+    <span class="logo-text">University Portal</span>
+  </div>
+
+  <div class="right" *ngIf="isLoggedIn(); else guestMode">
+
+    <!-- Avatar -->
+    <div class="avatar" (click)="toggleMenu()">
+      <img 
+        *ngIf="hasProfilePicture()" 
+        [src]="profilePicture" 
+        alt="Profile Picture" 
+        class="avatar-img"
+      />
+      <span *ngIf="!hasProfilePicture()">{{ getInitials() }}</span>
+    </div>
+
+    <!-- Dropdown -->
+    <div class="dropdown" *ngIf="menuOpen">
+      <a routerLink="/profile">Profile</a>
+      <a (click)="logout()">Logout</a>
+    </div>
+
+  </div>
+
+  <ng-template #guestMode>
+    <div class="right">
+      <a routerLink="/login">Login</a>
+      <a routerLink="/signup">Signup</a>
+    </div>
+  </ng-template>
+
+</header>

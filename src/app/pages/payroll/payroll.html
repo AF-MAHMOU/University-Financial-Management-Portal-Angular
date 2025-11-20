@@ -1,0 +1,86 @@
+<div class="payroll-wrapper">
+
+  <h1 class="page-title">Staff Payroll</h1>
+
+  <!-- Month Filter and Search -->
+  <div class="filter-row">
+    <div class="month-filter">
+      <label>Select Month:</label>
+      <input
+        type="month"
+        [(ngModel)]="selectedMonth"
+        (change)="onMonthChange()"
+      />
+    </div>
+    <div class="search-row">
+      <input
+        type="text"
+        [(ngModel)]="search"
+        placeholder="Search staff by name or position..."
+      />
+    </div>
+  </div>
+
+  <!-- Monthly Summary -->
+  <div class="summary-card" *ngIf="selectedMonth">
+    <h3>Monthly Summary for {{ getMonthName() }}</h3>
+    <div class="summary-stats">
+      <div class="stat-item">
+        <span class="stat-label">Total Staff:</span>
+        <span class="stat-value">{{ filteredStaff().length }}</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Total Salary:</span>
+        <span class="stat-value">{{ getTotalSalary() | currency:'EGP' }}</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Total Allowances:</span>
+        <span class="stat-value">{{ getTotalAllowances() | currency:'EGP' }}</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Total Deductions:</span>
+        <span class="stat-value">{{ getTotalDeductions() | currency:'EGP' }}</span>
+      </div>
+      <div class="stat-item net-total">
+        <span class="stat-label">Net Total:</span>
+        <span class="stat-value">{{ getNetTotal() | currency:'EGP' }}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Position</th>
+          <th>Basic Salary</th>
+          <th>Allowance</th>
+          <th>Deduction</th>
+          <th>Net Salary</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        <tr *ngFor="let s of filteredStaff()">
+          <td>{{ s.name }}</td>
+          <td>{{ s.position }}</td>
+          <td>{{ s.salary | currency:'EGP' }}</td>
+          <td>{{ s.allowance | currency:'EGP' }}</td>
+          <td>{{ s.deduction | currency:'EGP' }}</td>
+          <td class="net">
+            {{ (s.salary + s.allowance - s.deduction) | currency:'EGP' }}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Export Buttons -->
+  <div class="export-row">
+    <button (click)="exportPDF()">Export PDF</button>
+    <button (click)="exportExcel()">Export Excel</button>
+    <button (click)="exportJSON()">Export Monthly Report (JSON)</button>
+  </div>
+
+</div>

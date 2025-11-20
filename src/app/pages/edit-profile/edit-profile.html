@@ -1,0 +1,80 @@
+<div class="edit-wrapper">
+
+  <h1 class="page-title">Manage Payment Methods</h1>
+
+  <div class="edit-card">
+
+    <!-- PAYMENT METHODS SECTION -->
+    <div class="payment-section">
+      <div class="section-header">
+        <h3 class="section-title">Payment Methods</h3>
+        <button type="button" class="add-card-btn" (click)="showAddCardForm = !showAddCardForm">
+          {{ showAddCardForm ? 'Cancel' : '+ Add Card' }}
+        </button>
+      </div>
+
+      <!-- ADD NEW CARD FORM -->
+      <div class="add-card-form" *ngIf="showAddCardForm">
+        <div class="input-group">
+          <label>Card Number</label>
+          <input
+            type="text"
+            [(ngModel)]="newCard.cardNumber"
+            name="newCardNumber"
+            placeholder="1234 5678 9012 3456"
+            maxlength="19"
+            (input)="formatNewCard()"
+          />
+        </div>
+
+        <div class="form-row">
+          <div class="input-group">
+            <label>CVV</label>
+            <input
+              type="text"
+              [(ngModel)]="newCard.cvv"
+              name="newCvv"
+              placeholder="123"
+              maxlength="4"
+              (input)="formatNewCVV()"
+            />
+          </div>
+        </div>
+
+        <div class="input-group">
+          <label>Billing Address</label>
+          <input
+            type="text"
+            [(ngModel)]="newCard.address"
+            name="newAddress"
+            placeholder="Street address, City, Country"
+          />
+        </div>
+
+        <button type="button" class="save-card-btn" (click)="addPaymentMethod()">Save Card</button>
+      </div>
+
+      <!-- SAVED PAYMENT METHODS LIST -->
+      <div class="saved-cards" *ngIf="paymentMethods.length > 0">
+        <div class="card-item" *ngFor="let card of paymentMethods; let i = index">
+          <div class="card-info">
+            <div class="card-number">**** **** **** {{ getLastFour(card.cardNumber) }}</div>
+            <div class="card-address">{{ card.address }}</div>
+          </div>
+          <button type="button" class="remove-card-btn" (click)="removePaymentMethod(i)">Remove</button>
+        </div>
+      </div>
+
+      <p class="no-cards" *ngIf="paymentMethods.length === 0 && !showAddCardForm">
+        No saved payment methods. Click "Add Card" to add one.
+      </p>
+    </div>
+
+    <!-- BUTTONS -->
+    <button type="button" class="save-btn" (click)="saveChanges()">Save Changes</button>
+
+    <button type="button" class="cancel-btn" (click)="cancel()">Back to Profile</button>
+
+  </div>
+
+</div>
