@@ -1,10 +1,13 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../services/api.service';
 import { AuthService } from '../../services/auth';
 import { AudioService } from '../../services/audio.service';
+import { firstValueFrom } from 'rxjs';
 
 interface PendingUser {
+  id: number;
   username: string;
   name: string;
   email: string;
@@ -22,6 +25,10 @@ interface PendingUser {
   styleUrl: './admin.css'
 })
 export class Admin implements OnInit {
+  private apiService = inject(ApiService);
+  private authService = inject(AuthService);
+  private audioService = inject(AudioService);
+
   pendingUsers: PendingUser[] = [];
   allUsers: any[] = [];
   filteredUsers: any[] = [];
@@ -29,27 +36,63 @@ export class Admin implements OnInit {
   selectedRole: string = 'all';
   editingUser: string | null = null;
   newRole: string = '';
-  private authService = new AuthService();
   currentUsername: string | null = null;
+  loading = false;
+  error: string | null = null;
 
-  constructor(private audioService: AudioService) {}
-
-  ngOnInit() {
+  async ngOnInit() {
     this.currentUsername = this.authService.getCurrentUsername();
-    this.loadPendingUsers();
-    this.loadAllUsers();
+    await this.loadPendingUsers();
+    await this.loadAllUsers();
   }
 
-  loadPendingUsers() {
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    this.allUsers = users;
-    this.pendingUsers = users.filter((u: any) => u.role === 'accounting' && u.status === 'pending');
+  async loadPendingUsers() {
+    this.loading = true;
+    this.error = null;
+    
+    try {
+      // Fetch all users and filter for pending accounting staff
+      const response = await firstValueFrom(this.apiService.getUsers({ role: 'accounting' }));
+      
+      if (response.success) {
+        const allAccountingUsers = response.users || [];
+        this.pendingUsers = allAccountingUsers.filter((u: any) => u.status === 'pending');
+      } else {
+        this.error = response.message || 'Failed to load pending users';
+        this.pendingUsers = [];
+      }
+    } catch (error: any) {
+      console.error('Error loading pending users:', error);
+      this.error = error.error?.message || 'Failed to load pending users';
+      this.pendingUsers = [];
+    } finally {
+      this.loading = false;
+    }
   }
 
-  loadAllUsers() {
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    this.allUsers = users;
-    this.filterUsers();
+  async loadAllUsers() {
+    this.loading = true;
+    this.error = null;
+    
+    try {
+      const response = await firstValueFrom(this.apiService.getUsers());
+      
+      if (response.success) {
+        this.allUsers = response.users || [];
+        this.filterUsers();
+      } else {
+        this.error = response.message || 'Failed to load users';
+        this.allUsers = [];
+        this.filteredUsers = [];
+      }
+    } catch (error: any) {
+      console.error('Error loading users:', error);
+      this.error = error.error?.message || 'Failed to load users';
+      this.allUsers = [];
+      this.filteredUsers = [];
+    } finally {
+      this.loading = false;
+    }
   }
 
   filterUsers() {
@@ -59,9 +102,9 @@ export class Admin implements OnInit {
     if (this.searchTerm.trim()) {
       const search = this.searchTerm.toLowerCase();
       filtered = filtered.filter((u: any) => 
-        u.name.toLowerCase().includes(search) ||
-        u.username.toLowerCase().includes(search) ||
-        u.email.toLowerCase().includes(search)
+        u.name?.toLowerCase().includes(search) ||
+        u.username?.toLowerCase().includes(search) ||
+        u.email?.toLowerCase().includes(search)
       );
     }
     
@@ -82,24 +125,64 @@ export class Admin implements OnInit {
   }
 
   async approveUser(username: string) {
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    const userIndex = users.findIndex((u: any) => u.username === username);
-    
-    if (userIndex !== -1) {
-      users[userIndex].status = 'approved';
-      localStorage.setItem('uas_users', JSON.stringify(users));
-      this.audioService.playSuccess();
-      this.loadPendingUsers(); // Reload list
+    try {
+      // Find user by username to get ID
+      const user = this.allUsers.find((u: any) => u.username === username);
+      if (!user) {
+        alert('User not found');
+        return;
+      }
+
+      const response = await firstValueFrom(
+        this.apiService.updateUser(user.id, { status: 'approved' })
+      );
+
+      if (response.success) {
+        this.audioService.playSuccess();
+        await this.loadPendingUsers(); // Reload list
+        await this.loadAllUsers(); // Reload all users
+      } else {
+        alert(response.message || 'Failed to approve user');
+        this.audioService.playError();
+      }
+    } catch (error: any) {
+      console.error('Error approving user:', error);
+      alert(error.error?.message || 'Failed to approve user');
+      this.audioService.playError();
     }
   }
 
-  rejectUser(username: string) {
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    const filteredUsers = users.filter((u: any) => u.username !== username);
-    localStorage.setItem('uas_users', JSON.stringify(filteredUsers));
-    this.audioService.playSuccess();
-    this.loadPendingUsers(); // Reload list
-    this.loadAllUsers(); // Reload all users
+  async rejectUser(username: string) {
+    if (!confirm(`Are you sure you want to reject user "${username}"? This will delete their account.`)) {
+      return;
+    }
+
+    try {
+      // Find user by username to get ID
+      const user = this.allUsers.find((u: any) => u.username === username);
+      if (!user) {
+        alert('User not found');
+        return;
+      }
+
+      // Delete user (reject = delete)
+      const response = await firstValueFrom(
+        this.apiService.deleteUser(user.id)
+      );
+
+      if (response.success) {
+        this.audioService.playSuccess();
+        await this.loadPendingUsers(); // Reload list
+        await this.loadAllUsers(); // Reload all users
+      } else {
+        alert(response.message || 'Failed to reject user');
+        this.audioService.playError();
+      }
+    } catch (error: any) {
+      console.error('Error rejecting user:', error);
+      alert(error.error?.message || 'Failed to reject user');
+      this.audioService.playError();
+    }
   }
 
   startEditRole(user: any) {
@@ -112,7 +195,7 @@ export class Admin implements OnInit {
     this.newRole = '';
   }
 
-  saveRoleChange(username: string) {
+  async saveRoleChange(username: string) {
     if (!this.newRole || this.newRole === '') {
       return;
     }
@@ -124,29 +207,43 @@ export class Admin implements OnInit {
       return;
     }
 
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    const userIndex = users.findIndex((u: any) => u.username === username);
-    
-    if (userIndex !== -1) {
-      users[userIndex].role = this.newRole;
-      // If changing to accounting, set status to pending if not already set
-      if (this.newRole === 'accounting' && !users[userIndex].status) {
-        users[userIndex].status = 'pending';
+    try {
+      // Find user by username to get ID
+      const user = this.allUsers.find((u: any) => u.username === username);
+      if (!user) {
+        alert('User not found');
+        return;
       }
-      // If changing from accounting, remove status
-      if (users[userIndex].role !== 'accounting' && users[userIndex].status) {
-        delete users[userIndex].status;
+
+      const updateData: any = { role: this.newRole };
+      
+      // If changing to accounting, set status to pending if not already approved
+      if (this.newRole === 'accounting' && user.status !== 'approved') {
+        updateData.status = 'pending';
       }
-      localStorage.setItem('uas_users', JSON.stringify(users));
-      this.audioService.playSuccess();
-      this.editingUser = null;
-      this.newRole = '';
-      this.loadPendingUsers(); // Reload pending list
-      this.loadAllUsers(); // Reload all users
+
+      const response = await firstValueFrom(
+        this.apiService.updateUser(user.id, updateData)
+      );
+
+      if (response.success) {
+        this.audioService.playSuccess();
+        this.editingUser = null;
+        this.newRole = '';
+        await this.loadPendingUsers(); // Reload pending list
+        await this.loadAllUsers(); // Reload all users
+      } else {
+        alert(response.message || 'Failed to update user role');
+        this.audioService.playError();
+      }
+    } catch (error: any) {
+      console.error('Error updating user role:', error);
+      alert(error.error?.message || 'Failed to update user role');
+      this.audioService.playError();
     }
   }
 
-  deleteUser(username: string) {
+  async deleteUser(username: string) {
     // Prevent deleting own account
     if (username === this.currentUsername) {
       alert('You cannot delete your own account.');
@@ -158,12 +255,31 @@ export class Admin implements OnInit {
       return;
     }
 
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    const filteredUsers = users.filter((u: any) => u.username !== username);
-    localStorage.setItem('uas_users', JSON.stringify(filteredUsers));
-    this.audioService.playSuccess();
-    this.loadPendingUsers(); // Reload pending list
-    this.loadAllUsers(); // Reload all users
+    try {
+      // Find user by username to get ID
+      const user = this.allUsers.find((u: any) => u.username === username);
+      if (!user) {
+        alert('User not found');
+        return;
+      }
+
+      const response = await firstValueFrom(
+        this.apiService.deleteUser(user.id)
+      );
+
+      if (response.success) {
+        this.audioService.playSuccess();
+        await this.loadPendingUsers(); // Reload pending list
+        await this.loadAllUsers(); // Reload all users
+      } else {
+        alert(response.message || 'Failed to delete user');
+        this.audioService.playError();
+      }
+    } catch (error: any) {
+      console.error('Error deleting user:', error);
+      alert(error.error?.message || 'Failed to delete user');
+      this.audioService.playError();
+    }
   }
 
   getRoleBadgeClass(role: string): string {
@@ -192,4 +308,3 @@ export class Admin implements OnInit {
     }
   }
 }
-

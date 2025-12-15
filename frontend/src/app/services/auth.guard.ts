@@ -4,7 +4,7 @@ import { AuthService } from './auth';
 
 export const AuthGuard = () => {
   const router = inject(Router);
-  const authService = new AuthService();
+  const authService = inject(AuthService);
 
   // Check if user has valid auth token
   if (!authService.isLoggedIn()) {
@@ -12,22 +12,12 @@ export const AuthGuard = () => {
     return false;
   }
 
-  // Verify user exists in users list
-  const username = authService.getCurrentUsername();
-  if (!username) {
-    authService.logout();
-    router.navigate(['/login']);
-    return false;
-  }
-
-  const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-  const exists = users.find((u: any) => u.username === username);
-
-  if (!exists) {
-    // User missing → clean session & block
-    authService.logout();
-    router.navigate(['/login']);
-    return false;
+  // Verify user exists (from cache or will be fetched by component)
+  const user = authService.getUser();
+  if (!user) {
+    // Try to fetch from API, but don't block navigation
+    // Component will handle redirect if needed
+    return true;
   }
 
   return true;

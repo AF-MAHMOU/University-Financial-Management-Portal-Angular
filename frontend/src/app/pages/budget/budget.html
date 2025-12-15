@@ -1,6 +1,67 @@
 <div class="budget-wrapper">
 
-  <h1 class="page-title">Department Budget Dashboard</h1>
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Department Budget Dashboard</h1>
+      <p *ngIf="isDepartmentView && userDepartmentName" class="department-view-badge">
+        Viewing: <strong>{{ userDepartmentName }}</strong> Department Budget
+      </p>
+    </div>
+    <button *ngIf="isAdmin" class="btn-add-dept" (click)="openDepartmentModal()">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 5v14M5 12h14"/>
+      </svg>
+      Add Department
+    </button>
+  </div>
+
+  <!-- Loading Indicator -->
+  <div *ngIf="loading" class="loading-message">
+    Loading...
+  </div>
+
+  <!-- Error Message -->
+  <div *ngIf="error && !loading" class="error-message">
+    {{ error }}
+  </div>
+
+  <!-- Department Management Section (Admin only) -->
+  <div *ngIf="isAdmin && !loading" class="management-section">
+    <h2 class="section-title">Department Management</h2>
+    <div class="departments-grid">
+      <div *ngFor="let dept of departments" class="department-card">
+        <div class="dept-header">
+          <h3>{{ dept.name }}</h3>
+          <button class="btn-assign" (click)="openUserAssignmentModal(dept.id)" title="Assign Users">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+            Assign Users
+          </button>
+        </div>
+        <p class="dept-description" *ngIf="dept.description">{{ dept.description }}</p>
+        <div class="dept-stats">
+          <span class="dept-stat">
+            <strong>Budget:</strong> {{ (dept.budget || 0) | currency:'EGP' }}
+          </span>
+          <span class="dept-stat">
+            <strong>Users:</strong> {{ dept.users_count || getUsersInDepartment(dept.id).length }}
+          </span>
+        </div>
+        <div *ngIf="getUsersInDepartment(dept.id).length > 0" class="dept-users">
+          <strong>Assigned Users:</strong>
+          <ul>
+            <li *ngFor="let user of getUsersInDepartment(dept.id)">{{ user.name }} ({{ user.role }})</li>
+          </ul>
+        </div>
+      </div>
+      <div *ngIf="departments.length === 0" class="empty-state">
+        <p>No departments yet. Click "Add Department" to create one.</p>
+      </div>
+    </div>
+  </div>
 
   <!-- Income Management -->
   <div class="management-section">
@@ -96,12 +157,13 @@
           <option value="Utilities">Utilities</option>
           <option value="Other">Other</option>
         </select>
-        <select [(ngModel)]="newExpense.department" name="expenseDept" required>
+        <div *ngIf="isDepartmentView && userDepartmentName" class="department-auto-assign">
+          <span class="dept-badge">Department: <strong>{{ userDepartmentName }}</strong></span>
+          <small>Expenses will be automatically assigned to your department</small>
+        </div>
+        <select *ngIf="isAdmin || !isDepartmentView" [(ngModel)]="newExpense.department" name="expenseDept" [required]="isAdmin">
           <option value="">Select Department</option>
-          <option value="HR">HR</option>
-          <option value="IT">IT</option>
-          <option value="Admin">Admin</option>
-          <option value="Engineering">Engineering</option>
+          <option *ngFor="let dept of departments" [value]="dept.name">{{ dept.name }}</option>
         </select>
         <input
           type="date"
@@ -179,6 +241,75 @@
   <div class="chart-card">
     <h2 class="chart-title">Expense Categories Breakdown</h2>
     <canvas id="categoryChart"></canvas>
+  </div>
+
+  <!-- Add Department Modal -->
+  <div class="modal-overlay" *ngIf="showDepartmentModal" (click)="closeDepartmentModal()">
+    <div class="modal-content" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h2>Add New Department</h2>
+        <button class="close-btn" (click)="closeDepartmentModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form (ngSubmit)="createDepartment()">
+          <div class="form-group">
+            <label>Department Name *</label>
+            <input type="text" [(ngModel)]="newDepartment.name" name="deptName" required placeholder="e.g., Finance, Marketing" />
+          </div>
+          <div class="form-group">
+            <label>Description</label>
+            <textarea [(ngModel)]="newDepartment.description" name="deptDesc" rows="3" placeholder="Optional description"></textarea>
+          </div>
+          <div class="form-group">
+            <label>Budget Allocation (EGP)</label>
+            <input type="number" [(ngModel)]="newDepartment.budget" name="deptBudget" min="0" step="0.01" placeholder="0" />
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn-cancel" (click)="closeDepartmentModal()">Cancel</button>
+            <button type="submit" class="btn-save" [disabled]="loading">Create Department</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Assign Users Modal -->
+  <div class="modal-overlay" *ngIf="showUserAssignmentModal" (click)="closeUserAssignmentModal()">
+    <div class="modal-content" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <h2>Assign Users to Department</h2>
+        <button class="close-btn" (click)="closeUserAssignmentModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div *ngIf="selectedDepartmentId">
+          <p class="modal-subtitle">
+            Assigning to: <strong>{{ getDepartmentName(selectedDepartmentId) }}</strong>
+          </p>
+          
+          <div *ngIf="unassignedUsers.length > 0" class="users-list">
+            <h3>Unassigned Users</h3>
+            <ul class="user-list">
+              <li *ngFor="let user of unassignedUsers" class="user-item">
+                <div class="user-info">
+                  <strong>{{ user.name }}</strong>
+                  <span class="user-meta">{{ user.username }} • {{ user.email }} • {{ user.role }}</span>
+                </div>
+                <button class="btn-assign-user" (click)="assignUserToDepartment(user.id)">
+                  Assign
+                </button>
+              </li>
+            </ul>
+          </div>
+          
+          <div *ngIf="unassignedUsers.length === 0" class="empty-state">
+            <p>All users are already assigned to departments.</p>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn-cancel" (click)="closeUserAssignmentModal()">Close</button>
+        </div>
+      </div>
+    </div>
   </div>
 
 </div>

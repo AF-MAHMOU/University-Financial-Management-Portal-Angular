@@ -5,8 +5,18 @@
   </div>
 
   <div class="admin-content">
+    <!-- Loading Indicator -->
+    <div *ngIf="loading" class="loading-message">
+      Loading users...
+    </div>
+
+    <!-- Error Message -->
+    <div *ngIf="error && !loading" class="error-message">
+      {{ error }}
+    </div>
+
     <!-- Pending Approvals Section -->
-    <div class="card pending-approvals-card">
+    <div class="card pending-approvals-card" *ngIf="!loading">
       <h2 class="section-title">Pending Approvals</h2>
       <p class="section-subtitle">Accounting personnel awaiting approval</p>
 
@@ -50,7 +60,7 @@
     </div>
 
     <!-- User Management Section -->
-    <div class="card user-management-card">
+    <div class="card user-management-card" *ngIf="!loading">
       <h2 class="section-title">User Management</h2>
       <p class="section-subtitle">Manage all users, change roles, and delete accounts</p>
 

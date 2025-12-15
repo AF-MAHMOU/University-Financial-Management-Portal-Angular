@@ -3,7 +3,8 @@ import { CommonModule } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth';
-import { PasswordService } from '../../services/password.service';
+import { ApiService } from '../../services/api.service';
+import { firstValueFrom } from 'rxjs';
 
 @Component({
   selector: 'app-profile',
@@ -25,11 +26,11 @@ export class Profile implements OnInit {
   passwordError: string = '';
   imagePreview: string | null = null;
   private authService = new AuthService();
-  private passwordService = new PasswordService();
+  private apiService = new ApiService();
 
   constructor(private router: Router) {}
 
-  ngOnInit() {
+  async ngOnInit() {
     try {
       // Check if user is logged in using token
       if (!this.authService.isLoggedIn()) {
@@ -37,19 +38,9 @@ export class Profile implements OnInit {
         return;
       }
 
-      // Get username from token
-      const loggedUsername = this.authService.getCurrentUsername();
-      if (!loggedUsername) {
-        this.router.navigate(['/login']);
-        return;
-      }
-
-      // Load all registered users
-      const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-
-      // Find logged-in user
-      this.user = users.find((u: any) => u.username === loggedUsername);
-
+      // Fetch current user from API
+      this.user = await this.authService.fetchCurrentUser();
+      
       if (!this.user) {
         this.router.navigate(['/login']);
         return;
@@ -85,7 +76,7 @@ export class Profile implements OnInit {
     return digits.slice(-4);
   }
 
-  changeEmail() {
+  async changeEmail() {
     if (!this.newEmail.trim()) {
       return;
     }
@@ -96,23 +87,21 @@ export class Profile implements OnInit {
       return;
     }
 
-    // Update email
-    this.user.email = this.newEmail.trim().toLowerCase();
-    
-    // Update in localStorage
-    localStorage.setItem('uas_user_data', JSON.stringify(this.user));
-    this.authService.saveUser(this.user);
-    
-    // Update in users list
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    const userIndex = users.findIndex((u: any) => u.username === this.user.username);
-    if (userIndex !== -1) {
-      users[userIndex].email = this.user.email;
-      localStorage.setItem('uas_users', JSON.stringify(users));
-    }
+    try {
+      const response = await firstValueFrom(
+        this.apiService.updateProfile({ email: this.newEmail.trim().toLowerCase() })
+      );
 
-    this.newEmail = '';
-    this.showChangeEmail = false;
+      if (response.success) {
+        this.user = response.user;
+        this.authService.saveUser(this.user);
+        this.newEmail = '';
+        this.showChangeEmail = false;
+      }
+    } catch (error: any) {
+      console.error('Error updating email:', error);
+      alert(error.error?.message || 'Failed to update email');
+    }
   }
 
   async changePassword() {
@@ -130,40 +119,25 @@ export class Profile implements OnInit {
       return;
     }
 
-    // Verify current password hash
-    const isCurrentPasswordValid = await this.passwordService.verifyPassword(
-      this.currentPassword,
-      this.user.password
-    );
+    try {
+      const response = await firstValueFrom(
+        this.apiService.changePassword({
+          current_password: this.currentPassword,
+          new_password: this.newPassword
+        })
+      );
 
-    if (!isCurrentPasswordValid) {
-      this.passwordError = 'Current password is incorrect';
-      return;
+      if (response.success) {
+        // Reset form
+        this.currentPassword = '';
+        this.newPassword = '';
+        this.confirmPassword = '';
+        this.showChangePassword = false;
+        alert('Password changed successfully');
+      }
+    } catch (error: any) {
+      this.passwordError = error.error?.message || 'Failed to change password';
     }
-
-    // Hash new password before storing
-    const hashedNewPassword = await this.passwordService.hashPassword(this.newPassword);
-    
-    // Update password
-    this.user.password = hashedNewPassword;
-    
-    // Update in localStorage
-    localStorage.setItem('uas_user_data', JSON.stringify(this.user));
-    this.authService.saveUser(this.user);
-    
-    // Update in users list
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    const userIndex = users.findIndex((u: any) => u.username === this.user.username);
-    if (userIndex !== -1) {
-      users[userIndex].password = this.user.password;
-      localStorage.setItem('uas_users', JSON.stringify(users));
-    }
-
-    // Reset form
-    this.currentPassword = '';
-    this.newPassword = '';
-    this.confirmPassword = '';
-    this.showChangePassword = false;
   }
 
 
@@ -191,30 +165,30 @@ export class Profile implements OnInit {
 
       // Create preview
       const reader = new FileReader();
-      reader.onload = (e: any) => {
+      reader.onload = async (e: any) => {
         this.imagePreview = e.target.result;
         
-        // Update user picture with data URL
-        this.user.picture = e.target.result;
-        
-        // Update in localStorage
-        localStorage.setItem('uas_user_data', JSON.stringify(this.user));
-        this.authService.saveUser(this.user);
-        
-        // Update in users list
-        const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-        const userIndex = users.findIndex((u: any) => u.username === this.user.username);
-        if (userIndex !== -1) {
-          users[userIndex].picture = this.user.picture;
-          localStorage.setItem('uas_users', JSON.stringify(users));
+        // Update user picture via API
+        try {
+          const response = await firstValueFrom(
+            this.apiService.updateProfile({ picture: e.target.result })
+          );
+
+          if (response.success) {
+            this.user = response.user;
+            this.authService.saveUser(this.user);
+          }
+        } catch (error: any) {
+          console.error('Error updating picture:', error);
+          alert(error.error?.message || 'Failed to update picture');
         }
       };
       reader.readAsDataURL(file);
     }
   }
 
-  logout() {
-    this.authService.logout();
+  async logout() {
+    await this.authService.logout();
     this.router.navigate(['/login']);
   }
 }

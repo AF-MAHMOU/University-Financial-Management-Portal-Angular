@@ -5,13 +5,14 @@ import { AuthService } from './auth';
 @Injectable({ providedIn: 'root' })
 export class GuestGuard implements CanActivate {
 
-  constructor(private router: Router) {}
+  constructor(
+    private router: Router,
+    private authService: AuthService
+  ) {}
 
   canActivate(): boolean {
-    const authService = new AuthService();
-    
     // If user has valid auth token → user is logged in → block guest pages
-    if (authService.isLoggedIn()) {
+    if (this.authService.isLoggedIn()) {
       this.router.navigate(['/profile']);
       return false;
     }

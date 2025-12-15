@@ -1,17 +1,25 @@
-import { Component } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth';
+import { firstValueFrom } from 'rxjs';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
 interface StaffMember {
+  id?: number;
   name: string;
   position: string;
   salary: number;
   allowance: number;
   deduction: number;
+  net_salary?: number;
   month?: string; // YYYY-MM format
+  email?: string;
+  phone?: string;
+  department?: string;
 }
 
 @Component({
@@ -21,64 +29,103 @@ interface StaffMember {
   templateUrl: './payroll.html',
   styleUrl: './payroll.css'
 })
-export class Payroll {
+export class Payroll implements OnInit {
+  private apiService = inject(ApiService);
+  private authService = inject(AuthService);
 
   search = '';
   selectedMonth: string = '';
+  staff: StaffMember[] = [];
+  loading = false;
+  error: string | null = null;
+  private searchTimeout: any = null;
+  editingStaff: StaffMember | null = null;
+  editForm = {
+    salary: 0,
+    allowance: 0,
+    deduction: 0,
+    notes: ''
+  };
 
-  constructor() {
-    const saved = sessionStorage.getItem("payroll_search");
-    if (saved) this.search = saved;
-    
+  async ngOnInit() {
     // Set default to current month
     const now = new Date();
     this.selectedMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     
-    this.initializeStaff();
+    // Load saved search from sessionStorage
+    const savedSearch = sessionStorage.getItem("payroll_search");
+    if (savedSearch) this.search = savedSearch;
+    
+    // Load saved month from sessionStorage
+    const savedMonth = sessionStorage.getItem("payroll_month");
+    if (savedMonth) this.selectedMonth = savedMonth;
+
+    await this.loadStaff();
   }
 
-  staff: StaffMember[] = [];
+  async loadStaff() {
+    this.loading = true;
+    this.error = null;
+    
+    try {
+      const params: any = {};
+      if (this.selectedMonth) {
+        params.month = this.selectedMonth;
+      }
+      if (this.search.trim()) {
+        params.search = this.search.trim();
+      }
 
-  initializeStaff() {
-    // Load from localStorage or use defaults
-    const saved = localStorage.getItem('payroll_staff');
-    if (saved) {
-      this.staff = JSON.parse(saved);
-    } else {
-      // Initialize with default data for current month
-      const currentMonth = this.selectedMonth;
-      this.staff = [
-        { name: 'Ahmed Fathy', position: 'Accountant', salary: 15000, allowance: 3000, deduction: 500, month: currentMonth },
-        { name: 'Sara Ali', position: 'HR Specialist', salary: 18000, allowance: 2500, deduction: 700, month: currentMonth },
-        { name: 'Mostafa Hassan', position: 'IT Support', salary: 12000, allowance: 1500, deduction: 300, month: currentMonth }
-      ];
-      this.saveStaff();
+      const response = await firstValueFrom(this.apiService.getPayroll(params));
+      
+      if (response.success) {
+        this.staff = response.staff || [];
+      } else {
+        this.error = response.message || 'Failed to load payroll data';
+        this.staff = [];
+      }
+    } catch (error: any) {
+      console.error('Error loading payroll:', error);
+      this.error = error.error?.message || 'Failed to load payroll data';
+      this.staff = [];
+    } finally {
+      this.loading = false;
     }
   }
 
-  saveStaff() {
-    localStorage.setItem('payroll_staff', JSON.stringify(this.staff));
-  }
-
-  onMonthChange() {
+  async onMonthChange() {
     sessionStorage.setItem("payroll_month", this.selectedMonth);
+    await this.loadStaff();
   }
 
-  filteredStaff() {
+  async onSearchChange() {
     sessionStorage.setItem("payroll_search", this.search);
+    
+    // Debounce search - wait 500ms after user stops typing
+    if (this.searchTimeout) {
+      clearTimeout(this.searchTimeout);
+    }
+    
+    this.searchTimeout = setTimeout(async () => {
+      await this.loadStaff();
+    }, 500);
+  }
 
+  filteredStaff(): StaffMember[] {
+    // Backend already filters by month and search, but we can do client-side filtering too
     let filtered = this.staff;
 
-    // Filter by month if selected
+    // Filter by month if selected (backend should handle this, but keep for safety)
     if (this.selectedMonth) {
-      filtered = filtered.filter(s => s.month === this.selectedMonth);
+      filtered = filtered.filter(s => !s.month || s.month === this.selectedMonth);
     }
 
-    // Filter by search term
+    // Filter by search term (backend should handle this, but keep for safety)
     if (this.search.trim()) {
+      const searchLower = this.search.toLowerCase();
       filtered = filtered.filter(s =>
-        s.name.toLowerCase().includes(this.search.toLowerCase()) ||
-        s.position.toLowerCase().includes(this.search.toLowerCase())
+        s.name.toLowerCase().includes(searchLower) ||
+        s.position.toLowerCase().includes(searchLower)
       );
     }
 
@@ -93,19 +140,22 @@ export class Payroll {
   }
 
   getTotalSalary(): number {
-    return this.filteredStaff().reduce((sum, s) => sum + s.salary, 0);
+    return this.filteredStaff().reduce((sum, s) => sum + (s.salary || 0), 0);
   }
 
   getTotalAllowances(): number {
-    return this.filteredStaff().reduce((sum, s) => sum + s.allowance, 0);
+    return this.filteredStaff().reduce((sum, s) => sum + (s.allowance || 0), 0);
   }
 
   getTotalDeductions(): number {
-    return this.filteredStaff().reduce((sum, s) => sum + s.deduction, 0);
+    return this.filteredStaff().reduce((sum, s) => sum + (s.deduction || 0), 0);
   }
 
   getNetTotal(): number {
-    return this.filteredStaff().reduce((sum, s) => sum + s.salary + s.allowance - s.deduction, 0);
+    return this.filteredStaff().reduce((sum, s) => {
+      const net = s.net_salary || ((s.salary || 0) + (s.allowance || 0) - (s.deduction || 0));
+      return sum + net;
+    }, 0);
   }
 
   exportPDF() {
@@ -115,16 +165,18 @@ export class Payroll {
     doc.setFontSize(16);
     doc.text(`Monthly Payroll Report${monthName}`, 14, 20);
 
+    const filtered = this.filteredStaff();
+    
     autoTable(doc, {
       startY: 30,
       head: [['Name', 'Position', 'Salary', 'Allowance', 'Deduction', 'Net']],
-      body: this.filteredStaff().map(s => [
+      body: filtered.map(s => [
         s.name,
         s.position,
-        s.salary.toString(),
-        s.allowance.toString(),
-        s.deduction.toString(),
-        (s.salary + s.allowance - s.deduction).toString()
+        (s.salary || 0).toString(),
+        (s.allowance || 0).toString(),
+        (s.deduction || 0).toString(),
+        (s.net_salary || ((s.salary || 0) + (s.allowance || 0) - (s.deduction || 0))).toString()
       ]),
       foot: [[
         'Total',
@@ -144,7 +196,19 @@ export class Payroll {
 
   exportExcel() {
     const monthName = this.selectedMonth ? ` - ${this.getMonthName()}` : '';
-    const ws = XLSX.utils.json_to_sheet(this.filteredStaff());
+    const filtered = this.filteredStaff();
+    
+    // Prepare data for export
+    const exportData = filtered.map(s => ({
+      Name: s.name,
+      Position: s.position,
+      Salary: s.salary || 0,
+      Allowance: s.allowance || 0,
+      Deduction: s.deduction || 0,
+      'Net Salary': s.net_salary || ((s.salary || 0) + (s.allowance || 0) - (s.deduction || 0))
+    }));
+
+    const ws = XLSX.utils.json_to_sheet(exportData);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Payroll');
     
@@ -154,26 +218,91 @@ export class Payroll {
     XLSX.writeFile(wb, fileName);
   }
 
+  trackByStaffId(index: number, staff: StaffMember): any {
+    return staff.id || index;
+  }
+
+  startEdit(staff: StaffMember) {
+    this.editingStaff = staff;
+    this.editForm = {
+      salary: staff.salary || 0,
+      allowance: staff.allowance || 0,
+      deduction: staff.deduction || 0,
+      notes: ''
+    };
+  }
+
+  cancelEdit() {
+    this.editingStaff = null;
+    this.editForm = {
+      salary: 0,
+      allowance: 0,
+      deduction: 0,
+      notes: ''
+    };
+  }
+
+  async savePayroll() {
+    if (!this.editingStaff || !this.editingStaff.id) {
+      return;
+    }
+
+    if (!this.selectedMonth) {
+      alert('Please select a month first');
+      return;
+    }
+
+    this.loading = true;
+    this.error = null;
+
+    try {
+      const response = await firstValueFrom(
+        this.apiService.savePayrollRecord({
+          user_id: this.editingStaff.id,
+          month: this.selectedMonth,
+          salary: this.editForm.salary,
+          allowance: this.editForm.allowance,
+          deduction: this.editForm.deduction,
+          notes: this.editForm.notes
+        })
+      );
+
+      if (response.success) {
+        this.cancelEdit();
+        await this.loadStaff(); // Reload to show updated data
+      } else {
+        this.error = response.message || 'Failed to save payroll record';
+      }
+    } catch (error: any) {
+      console.error('Error saving payroll:', error);
+      this.error = error.error?.message || 'Failed to save payroll record';
+    } finally {
+      this.loading = false;
+    }
+  }
+
   exportJSON() {
     const monthName = this.getMonthName();
+    const filtered = this.filteredStaff();
+    
     const reportData = {
       month: this.selectedMonth,
       monthName: monthName,
       reportDate: new Date().toISOString(),
       summary: {
-        totalStaff: this.filteredStaff().length,
+        totalStaff: filtered.length,
         totalSalary: this.getTotalSalary(),
         totalAllowances: this.getTotalAllowances(),
         totalDeductions: this.getTotalDeductions(),
         netTotal: this.getNetTotal()
       },
-      staff: this.filteredStaff().map(s => ({
+      staff: filtered.map(s => ({
         name: s.name,
         position: s.position,
-        salary: s.salary,
-        allowance: s.allowance,
-        deduction: s.deduction,
-        netSalary: s.salary + s.allowance - s.deduction
+        salary: s.salary || 0,
+        allowance: s.allowance || 0,
+        deduction: s.deduction || 0,
+        netSalary: s.net_salary || ((s.salary || 0) + (s.allowance || 0) - (s.deduction || 0))
       }))
     };
 

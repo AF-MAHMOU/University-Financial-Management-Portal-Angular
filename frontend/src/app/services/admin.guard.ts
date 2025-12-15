@@ -4,7 +4,7 @@ import { AuthService } from './auth';
 
 export const AdminGuard = () => {
   const router = inject(Router);
-  const authService = new AuthService();
+  const authService = inject(AuthService);
 
   // Check if user is logged in
   if (!authService.isLoggedIn()) {

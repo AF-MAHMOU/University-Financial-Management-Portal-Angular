@@ -1,10 +1,13 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../services/auth';
+import { ApiService } from '../../services/api.service';
+import { firstValueFrom } from 'rxjs';
 
 interface FeeInvoice {
-  id: string;
+  id: number; // Database ID
+  code: string; // Invoice code (INV-001, GEN-001, etc.)
   description: string;
   amount: number;
   status: 'paid' | 'pending';
@@ -16,7 +19,8 @@ interface FeeInvoice {
 }
 
 interface GeneralInvoice {
-  id: string;
+  id: number; // Database ID
+  code: string; // Invoice code (GEN-001, etc.)
   description: string;
   amount: number;
   date: string;
@@ -33,9 +37,8 @@ interface GeneralInvoice {
 })
 export class StudentFees implements OnInit {
 
-  // Simple auto-increment counter for invoice IDs
-  private counter = 3;
-  private authService = new AuthService();
+  private authService = inject(AuthService);
+  private apiService = inject(ApiService);
 
   // General invoices (for all students)
   generalInvoices: GeneralInvoice[] = [];
@@ -68,18 +71,28 @@ export class StudentFees implements OnInit {
   paymentMethods: any[] = [];
   userRole: string = '';
 
-  ngOnInit() {
-    this.loadUserRole();
-    this.loadAllStudents(); // Always load students (needed for general invoice counts)
-    if (this.userRole === 'student') {
-      this.loadPaymentMethods();
+  async ngOnInit() {
+    await this.loadUserRole();
+    // Only load all students if user is admin or accounting (needed for creating invoices and counts)
+    if (this.userRole === 'admin' || this.userRole === 'accounting') {
+      await this.loadAllStudents();
     }
-    this.loadInvoices();
+    if (this.userRole === 'student') {
+      await this.loadPaymentMethods();
+    }
+    await this.loadInvoices();
   }
 
-  loadAllStudents() {
-    const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-    this.allStudents = users.filter((u: any) => u.role === 'student');
+  async loadAllStudents() {
+    try {
+      const response = await firstValueFrom(this.apiService.getUsers({ role: 'student' }));
+      if (response.success) {
+        this.allStudents = response.users || [];
+      }
+    } catch (error) {
+      console.error('Error loading students:', error);
+      this.allStudents = [];
+    }
   }
 
   loadUserRole() {
@@ -110,112 +123,75 @@ export class StudentFees implements OnInit {
     return '';
   }
 
-  loadPaymentMethods() {
-    // Try to get from AuthService first
-    let user = this.authService.getUser();
-    
-    // If not found, get from users list using username
-    if (!user || !user.paymentMethods) {
-      const username = this.authService.getCurrentUsername();
-      if (username) {
-        const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-        user = users.find((u: any) => u.username === username);
+  async loadPaymentMethods() {
+    try {
+      const response = await firstValueFrom(this.apiService.getPaymentMethods());
+      if (response.success) {
+        this.paymentMethods = response.payment_methods || [];
       }
-    }
-    
-    // Load saved payment methods (credit cards)
-    if (user && user.paymentMethods && Array.isArray(user.paymentMethods)) {
-      this.paymentMethods = [...user.paymentMethods];
-    }
-    
-    // Always add "Bank Transfer" and "Cash/Other" as options (if not already added)
-    const hasBank = this.paymentMethods.some(m => m.type === 'bank');
-    const hasCash = this.paymentMethods.some(m => m.type === 'cash');
-    
-    if (!hasBank) {
-      this.paymentMethods.push({ cardNumber: 'BANK_TRANSFER', address: 'Bank Transfer', type: 'bank' });
-    }
-    if (!hasCash) {
-      this.paymentMethods.push({ cardNumber: 'CASH', address: 'Cash/Other Payment', type: 'cash' });
+    } catch (error) {
+      console.error('Error loading payment methods:', error);
+      this.paymentMethods = [];
     }
   }
 
-  loadInvoices() {
-    // Load general invoices
-    const savedGeneral = localStorage.getItem('general_invoices');
-    if (savedGeneral) {
-      try {
-        const parsed = JSON.parse(savedGeneral);
-        if (Array.isArray(parsed)) {
-          this.generalInvoices = parsed;
-        }
-      } catch (e) {
-        console.warn('Error parsing general invoices:', e);
-        this.generalInvoices = [];
-      }
-    }
-    // Always save to ensure structure is correct
-    this.saveGeneralInvoices();
-
-    // Load student-specific invoices
-    const savedInvoices = localStorage.getItem('student_invoices');
-    if (savedInvoices) {
-      try {
-        const parsed = JSON.parse(savedInvoices);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          this.studentInvoices = parsed.map((inv: any) => ({
-            ...inv,
-            isGeneral: inv.isGeneral !== undefined ? inv.isGeneral : false
+  async loadInvoices() {
+    try {
+      const response = await firstValueFrom(this.apiService.getInvoices());
+      if (response.success && response.invoices) {
+        // Separate general and student-specific invoices
+        this.generalInvoices = response.invoices
+          .filter((inv: any) => inv.is_general)
+          .map((inv: any) => ({
+            id: inv.id,
+            code: inv.code,
+            description: inv.description,
+            amount: parseFloat(inv.amount),
+            date: inv.date,
+            paidStudents: inv.paid_students?.map((s: any) => s.username || s.pivot?.student_id) || [],
+            totalStudents: inv.total_students_count || (this.userRole === 'admin' || this.userRole === 'accounting' ? this.allStudents.length : 0)
           }));
-          // Update counter based on existing invoices
-          const maxId = Math.max(...this.studentInvoices.map(inv => {
-            const num = parseInt(inv.id.replace(/INV-|GEN-/g, ''));
-            return isNaN(num) ? 0 : num;
-          }));
-          if (!isNaN(maxId) && maxId > 0) {
-            this.counter = maxId;
-          }
-        }
-      } catch (e) {
-        console.warn('Error parsing student invoices:', e);
-        // Keep default invoices if parsing fails
-      }
-    }
-    
-    // If no saved invoices or empty array, initialize with default data
-    if (!savedInvoices || this.studentInvoices.length === 0) {
-      // Initialize with default invoices if none exist
-      this.studentInvoices = [
-        { id: 'INV-001', description: 'Fall 2025 Tuition', amount: 15000, status: 'paid',    date: '2025-09-01', isGeneral: false },
-        { id: 'INV-002', description: 'Library Fees',      amount:  500,  status: 'pending', date: '2025-09-10', isGeneral: false },
-        { id: 'INV-003', description: 'Lab Fees',          amount: 1200,  status: 'pending', date: '2025-10-01', isGeneral: false }
-      ];
-      this.counter = 3;
-      this.saveStudentInvoices();
-    }
 
-    // Update total students count for general invoices
-    this.updateGeneralInvoiceCounts();
+        this.studentInvoices = response.invoices
+          .filter((inv: any) => !inv.is_general)
+          .map((inv: any) => ({
+            id: inv.id,
+            code: inv.code,
+            description: inv.description,
+            amount: parseFloat(inv.amount),
+            status: inv.status,
+            date: inv.date,
+            paidDate: inv.paid_date,
+            paymentMethod: inv.payment_method?.address || inv.payment_method?.card_number || (inv.payment_method_id ? 'Payment Method ID: ' + inv.payment_method_id : undefined),
+            studentUsername: inv.student?.username || (inv.student_id ? String(inv.student_id) : undefined),
+            isGeneral: false
+          }));
+
+        // Update general invoice counts
+        this.updateGeneralInvoiceCounts();
+      }
+    } catch (error) {
+      console.error('Error loading invoices:', error);
+      this.generalInvoices = [];
+      this.studentInvoices = [];
+    }
   }
 
   updateGeneralInvoiceCounts() {
-    const totalStudents = this.allStudents.length;
-    this.generalInvoices.forEach(inv => {
-      inv.totalStudents = totalStudents;
-    });
-    this.saveGeneralInvoices();
-  }
-
-  saveGeneralInvoices() {
-    localStorage.setItem('general_invoices', JSON.stringify(this.generalInvoices));
-  }
-
-  saveStudentInvoices() {
-    localStorage.setItem('student_invoices', JSON.stringify(this.studentInvoices));
+    // Only update counts if we have the student list (admin/accounting)
+    if (this.userRole === 'admin' || this.userRole === 'accounting') {
+      const totalStudents = this.allStudents.length;
+      this.generalInvoices.forEach(inv => {
+        // Only update if not already set from backend
+        if (!inv.totalStudents || inv.totalStudents === 0) {
+          inv.totalStudents = totalStudents;
+        }
+      });
+    }
   }
 
   /** Create a new invoice (Admin/Accounting only) */
-  createInvoice() {
+  async createInvoice() {
     // Only allow admin or accounting personnel to create invoices
     if (this.userRole !== 'admin' && this.userRole !== 'accounting') {
       return;
@@ -228,97 +204,113 @@ export class StudentFees implements OnInit {
       return;
     }
 
-    // If creating general invoice
-    if (this.newInvoice.isGeneral) {
-      // Use separate counter for general invoices
-      const genCounter = this.generalInvoices.length > 0 
-        ? Math.max(...this.generalInvoices.map(gi => {
-            const num = parseInt(gi.id.replace('GEN-', ''));
-            return isNaN(num) ? 0 : num;
-          })) + 1
-        : 1;
-      const id = `GEN-${String(genCounter).padStart(3, '0')}`;
-      
-      const generalInvoice: GeneralInvoice = {
-        id,
-        description: desc,
-        amount,
-        date: new Date().toISOString().substring(0, 10),
-        paidStudents: [],
-        totalStudents: this.allStudents.length
-      };
-
-      this.generalInvoices.push(generalInvoice);
-      this.saveGeneralInvoices();
-    } else {
-      // Creating student-specific invoice
+    // Find student ID if creating student-specific invoice
+    let studentId = null;
+    if (!this.newInvoice.isGeneral) {
       if (!this.newInvoice.studentUsername.trim()) {
         return;
       }
-
-      this.counter++;
-      const id = `INV-${String(this.counter).padStart(3, '0')}`;
-
-      const invoice: FeeInvoice = {
-        id,
-        description: desc,
-        amount,
-        status: 'pending',
-        date: new Date().toISOString().substring(0, 10),
-        studentUsername: this.newInvoice.studentUsername,
-        isGeneral: false
-      };
-
-      this.studentInvoices.push(invoice);
-      this.saveStudentInvoices();
+      const student = this.allStudents.find((s: any) => s.username === this.newInvoice.studentUsername);
+      if (!student) {
+        alert('Student not found');
+        return;
+      }
+      studentId = student.id;
     }
 
-    // reset form
-    this.newInvoice.description = '';
-    this.newInvoice.amount = null;
-    this.newInvoice.studentUsername = '';
-    this.newInvoice.isGeneral = false;
+    try {
+      const response = await firstValueFrom(this.apiService.createInvoice({
+        description: desc,
+        amount: amount,
+        is_general: this.newInvoice.isGeneral,
+        student_id: studentId
+      }));
+
+      if (response.success) {
+        // Reload invoices to get the new one
+        await this.loadInvoices();
+        
+        // Reset form
+        this.newInvoice.description = '';
+        this.newInvoice.amount = null;
+        this.newInvoice.studentUsername = '';
+        this.newInvoice.isGeneral = false;
+      }
+    } catch (error: any) {
+      console.error('Error creating invoice:', error);
+      alert(error.error?.message || 'Failed to create invoice');
+    }
   }
 
   /** Mark student-specific invoice as complete (Admin only) */
-  markComplete(inv: FeeInvoice) {
+  async markComplete(inv: FeeInvoice) {
     if (this.userRole !== 'admin') return;
-    inv.status = 'paid';
-    inv.paidDate = new Date().toISOString().substring(0, 10);
-    inv.paymentMethod = 'Marked as paid by Administrator';
     
-    // Add to history
-    this.history.push({ ...inv });
-    this.saveStudentInvoices();
+    try {
+      const response = await firstValueFrom(this.apiService.updateInvoice(inv.id, {
+        status: 'paid'
+      }));
+      
+      if (response.success) {
+        await this.loadInvoices();
+        this.history.push({ ...inv, status: 'paid', paidDate: new Date().toISOString().substring(0, 10), paymentMethod: 'Marked as paid by Administrator' });
+      }
+    } catch (error: any) {
+      console.error('Error marking invoice complete:', error);
+      alert(error.error?.message || 'Failed to mark invoice as paid');
+    }
   }
 
   /** Toggle invoice status (Accounting can change status) */
-  toggleInvoiceStatus(inv: FeeInvoice) {
+  async toggleInvoiceStatus(inv: FeeInvoice) {
     if (this.userRole !== 'accounting' && this.userRole !== 'admin') return;
-    inv.status = inv.status === 'paid' ? 'pending' : 'paid';
-    if (inv.status === 'paid') {
-      inv.paidDate = new Date().toISOString().substring(0, 10);
-      inv.paymentMethod = 'Status changed by ' + (this.userRole === 'admin' ? 'Administrator' : 'Accounting Personnel');
-    } else {
-      inv.paidDate = undefined;
-      inv.paymentMethod = undefined;
+    
+    const newStatus = inv.status === 'paid' ? 'pending' : 'paid';
+    
+    try {
+      const response = await firstValueFrom(this.apiService.updateInvoice(inv.id, {
+        status: newStatus
+      }));
+      
+      if (response.success) {
+        await this.loadInvoices();
+      }
+    } catch (error: any) {
+      console.error('Error toggling invoice status:', error);
+      alert(error.error?.message || 'Failed to update invoice status');
     }
-    this.saveStudentInvoices();
   }
 
   /** Mark student as paid for a general invoice (Admin and Accounting) - Toggle */
-  markStudentPaidForGeneral(generalInv: GeneralInvoice, studentUsername: string) {
+  async markStudentPaidForGeneral(generalInv: GeneralInvoice, studentUsername: string) {
     if (this.userRole !== 'admin' && this.userRole !== 'accounting') return;
     
-    const index = generalInv.paidStudents.indexOf(studentUsername);
-    if (index === -1) {
-      // Mark as paid
-      generalInv.paidStudents.push(studentUsername);
-    } else {
-      // Unmark (remove from paid list)
-      generalInv.paidStudents.splice(index, 1);
+    const student = this.allStudents.find((s: any) => s.username === studentUsername);
+    if (!student) {
+      alert('Student not found');
+      return;
     }
-    this.saveGeneralInvoices();
+
+    try {
+      // Use the invoice ID directly (it's already the database ID)
+      const response = await firstValueFrom(
+        this.apiService.toggleStudentPaid(generalInv.id, student.id)
+      );
+      
+      if (response.success) {
+        await this.loadInvoices();
+      }
+    } catch (error: any) {
+      console.error('Error toggling student paid status:', error);
+      alert(error.error?.message || 'Failed to update payment status');
+    }
+  }
+
+  /** Helper to get invoice ID from code */
+  private getInvoiceIdFromCode(code: string): number {
+    const allInvoices = [...this.generalInvoices, ...this.studentInvoices];
+    const invoice = allInvoices.find(inv => inv.code === code);
+    return invoice?.id || 0;
   }
 
   /** Open modal to mark students as paid for general invoice */
@@ -333,11 +325,18 @@ export class StudentFees implements OnInit {
   }
 
   /** Remove student-specific invoice (Admin and Accounting) */
-  removeInvoice(inv: FeeInvoice) {
+  async removeInvoice(inv: FeeInvoice) {
     if (this.userRole !== 'admin' && this.userRole !== 'accounting') return;
-    if (confirm(`Are you sure you want to remove invoice ${inv.id}?`)) {
-      this.studentInvoices = this.studentInvoices.filter(i => i.id !== inv.id);
-      this.saveStudentInvoices();
+    if (confirm(`Are you sure you want to remove invoice ${inv.code}?`)) {
+      try {
+        const response = await firstValueFrom(this.apiService.deleteInvoice(inv.id));
+        if (response.success) {
+          await this.loadInvoices();
+        }
+      } catch (error: any) {
+        console.error('Error deleting invoice:', error);
+        alert(error.error?.message || 'Failed to delete invoice');
+      }
     }
   }
 
@@ -388,11 +387,18 @@ export class StudentFees implements OnInit {
   }
 
   /** Remove general invoice (Admin only) */
-  removeGeneralInvoice(generalInv: GeneralInvoice) {
+  async removeGeneralInvoice(generalInv: GeneralInvoice) {
     if (this.userRole !== 'admin') return;
-    if (confirm(`Are you sure you want to remove general invoice ${generalInv.id}?`)) {
-      this.generalInvoices = this.generalInvoices.filter(i => i.id !== generalInv.id);
-      this.saveGeneralInvoices();
+    if (confirm(`Are you sure you want to remove general invoice ${generalInv.code}?`)) {
+      try {
+        const response = await firstValueFrom(this.apiService.deleteInvoice(generalInv.id));
+        if (response.success) {
+          await this.loadInvoices();
+        }
+      } catch (error: any) {
+        console.error('Error deleting invoice:', error);
+        alert(error.error?.message || 'Failed to delete invoice');
+      }
     }
   }
 
@@ -417,6 +423,7 @@ export class StudentFees implements OnInit {
       .filter(gi => !gi.paidStudents.includes(username))
       .map(gi => ({
         id: gi.id,
+        code: gi.code,
         description: gi.description,
         amount: gi.amount,
         status: 'pending' as 'paid' | 'pending',
@@ -435,25 +442,35 @@ export class StudentFees implements OnInit {
     return generalInv.paidStudents.includes(username);
   }
 
+  /** Get invoice code for display (backward compatibility) */
+  getInvoiceCode(inv: FeeInvoice | GeneralInvoice): string {
+    return inv.code || String(inv.id);
+  }
+
   /** Mark an invoice as paid & push a copy into history */
-  markPaid(inv: FeeInvoice) {
+  async markPaid(inv: FeeInvoice) {
     if (inv.status === 'paid') return;
 
     // If it's a general invoice, mark student as paid
     if (inv.isGeneral) {
       const username = this.authService.getCurrentUsername();
       if (username) {
-        const generalInv = this.generalInvoices.find(gi => gi.id === inv.id);
-        if (generalInv && !generalInv.paidStudents.includes(username)) {
-          generalInv.paidStudents.push(username);
-          this.saveGeneralInvoices();
-          // Add to history
-          this.history.push({
-            ...inv,
-            status: 'paid',
-            paidDate: new Date().toISOString().substring(0, 10),
-            paymentMethod: 'Student Payment'
-          });
+        try {
+          const response = await firstValueFrom(
+            this.apiService.markInvoicePaid(inv.id)
+          );
+          if (response.success) {
+            await this.loadInvoices();
+            this.history.push({
+              ...inv,
+              status: 'paid',
+              paidDate: new Date().toISOString().substring(0, 10),
+              paymentMethod: 'Student Payment'
+            });
+          }
+        } catch (error: any) {
+          console.error('Error marking invoice paid:', error);
+          alert(error.error?.message || 'Failed to mark invoice as paid');
         }
       }
       return;
@@ -465,44 +482,61 @@ export class StudentFees implements OnInit {
     this.selectedPaymentMethod = null;
   }
 
-  processPayment(inv: FeeInvoice, paymentMethodIndex: number | null) {
+  async processPayment(inv: FeeInvoice, paymentMethodIndex: number | null) {
     if (inv.status === 'paid') return;
 
-    // Get payment method info if one was selected
-    let paymentMethodInfo = 'Not specified';
+    // Get payment method ID if one was selected
+    let paymentMethodId: number | null = null;
     if (paymentMethodIndex !== null && this.paymentMethods[paymentMethodIndex]) {
       const method = this.paymentMethods[paymentMethodIndex];
-      
-      // Handle different payment method types
-      if (method.type === 'bank') {
-        paymentMethodInfo = 'Bank Transfer';
-      } else if (method.type === 'cash') {
-        paymentMethodInfo = 'Cash/Other';
-      } else if (method.cardNumber && method.cardNumber.length > 4) {
-        // It's a credit card
-        paymentMethodInfo = `Card ending in ${this.getLastFour(method.cardNumber)}`;
-      } else {
-        paymentMethodInfo = method.address || 'Unknown';
+      // Only use actual payment method IDs (not bank/cash which have null IDs)
+      if (method.id) {
+        paymentMethodId = method.id;
       }
     }
 
-    inv.status = 'paid';
-    inv.paymentMethod = paymentMethodInfo;
-    inv.paidDate = new Date().toISOString().substring(0, 10);
-    
-    // Add to history with payment details
-    this.history.push({ 
-      ...inv,
-      paymentMethod: paymentMethodInfo,
-      paidDate: inv.paidDate
-    });
-    
-    this.saveStudentInvoices();
-    
-    // Close modal
-    this.showPaymentModal = false;
-    this.selectedInvoice = null;
-    this.selectedPaymentMethod = null;
+    try {
+      const response = await firstValueFrom(
+        this.apiService.markInvoicePaid(inv.id, {
+          payment_method_id: paymentMethodId
+        })
+      );
+
+      if (response.success) {
+        await this.loadInvoices();
+        
+        // Get payment method info for history
+        let paymentMethodInfo = 'Not specified';
+        if (paymentMethodIndex !== null && this.paymentMethods[paymentMethodIndex]) {
+          const method = this.paymentMethods[paymentMethodIndex];
+          if (method.type === 'bank') {
+            paymentMethodInfo = 'Bank Transfer';
+          } else if (method.type === 'cash') {
+            paymentMethodInfo = 'Cash/Other';
+          } else if (method.cardNumber && method.cardNumber.length > 4) {
+            paymentMethodInfo = `Card ending in ${this.getLastFour(method.cardNumber)}`;
+          } else {
+            paymentMethodInfo = method.address || 'Unknown';
+          }
+        }
+        
+        // Add to history
+        this.history.push({ 
+          ...inv,
+          status: 'paid',
+          paymentMethod: paymentMethodInfo,
+          paidDate: new Date().toISOString().substring(0, 10)
+        });
+        
+        // Close modal
+        this.showPaymentModal = false;
+        this.selectedInvoice = null;
+        this.selectedPaymentMethod = null;
+      }
+    } catch (error: any) {
+      console.error('Error processing payment:', error);
+      alert(error.error?.message || 'Failed to process payment');
+    }
   }
 
   confirmPayment() {

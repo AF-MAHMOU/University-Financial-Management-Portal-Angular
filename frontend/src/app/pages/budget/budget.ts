@@ -1,6 +1,9 @@
-import { Component, AfterViewInit, ChangeDetectorRef } from '@angular/core';
+import { Component, AfterViewInit, OnInit, ChangeDetectorRef, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../services/api.service';
+import { AuthService } from '../../services/auth';
+import { firstValueFrom } from 'rxjs';
 import Chart from 'chart.js/auto';
 
 interface Income {
@@ -19,6 +22,23 @@ interface Expense {
   date: string;
 }
 
+interface Department {
+  id: number;
+  name: string;
+  description?: string;
+  budget?: number;
+  users_count?: number;
+}
+
+interface User {
+  id: number;
+  name: string;
+  username: string;
+  email: string;
+  role: string;
+  department_id?: number;
+}
+
 @Component({
   selector: 'app-budget',
   standalone: true,
@@ -26,15 +46,39 @@ interface Expense {
   templateUrl: './budget.html',
   styleUrl: './budget.css'
 })
-export class Budget implements AfterViewInit {
+export class Budget implements OnInit, AfterViewInit {
+  private apiService = inject(ApiService);
+  private authService = inject(AuthService);
+  private cdr = inject(ChangeDetectorRef);
 
-  private incomeCounter = 1;
-  private expenseCounter = 1;
   private deptChart: Chart | null = null;
   private categoryChart: Chart | null = null;
 
   incomes: Income[] = [];
   expenses: Expense[] = [];
+  departments: Department[] = [];
+  allUsers: User[] = [];
+  
+  userRole: string = '';
+  isAdmin: boolean = false;
+  userDepartmentId: number | null = null;
+  userDepartmentName: string | null = null;
+  isDepartmentView: boolean = false;
+  loading = false;
+  error: string | null = null;
+
+  // Department management
+  showDepartmentModal = false;
+  newDepartment = {
+    name: '',
+    description: '',
+    budget: 0
+  };
+
+  // User assignment
+  showUserAssignmentModal = false;
+  selectedDepartmentId: number | null = null;
+  unassignedUsers: User[] = [];
 
   newIncome = {
     description: '',
@@ -50,23 +94,141 @@ export class Budget implements AfterViewInit {
     date: new Date().toISOString().substring(0, 10)
   };
 
-  constructor(private cdr: ChangeDetectorRef) {
-    // Load from localStorage
-    const savedIncomes = localStorage.getItem('budget_incomes');
-    const savedExpenses = localStorage.getItem('budget_expenses');
+  async ngOnInit() {
+    // Get user role and department
+    const user = this.authService.getUser();
+    this.userRole = user?.role || '';
+    this.isAdmin = this.userRole === 'admin';
+    this.userDepartmentId = user?.department_id || null;
     
-    if (savedIncomes) {
-      this.incomes = JSON.parse(savedIncomes);
-      if (this.incomes.length > 0) {
-        this.incomeCounter = Math.max(...this.incomes.map(i => i.id)) + 1;
-      }
+    // Exclude students - they shouldn't access budget page
+    if (this.userRole === 'student') {
+      this.error = 'Students cannot access the budget page';
+      return;
+    }
+
+    // Load departments from API
+    await this.loadDepartments();
+    
+    // Find user's department name
+    if (this.userDepartmentId) {
+      const userDept = this.departments.find(d => d.id === this.userDepartmentId);
+      this.userDepartmentName = userDept?.name || null;
+      this.isDepartmentView = this.userRole !== 'admin'; // Non-admin users with department see department view
     }
     
-    if (savedExpenses) {
-      this.expenses = JSON.parse(savedExpenses);
-      if (this.expenses.length > 0) {
-        this.expenseCounter = Math.max(...this.expenses.map(e => e.id)) + 1;
+    // Load users if admin
+    if (this.isAdmin) {
+      await this.loadUsers();
+    }
+
+    // Load incomes and expenses from API (will be filtered by backend if user has department)
+    await this.loadIncomes();
+    await this.loadExpenses();
+  }
+
+  async loadDepartments() {
+    this.loading = true;
+    this.error = null;
+    
+    try {
+      const response = await firstValueFrom(this.apiService.getDepartments());
+      
+      if (response.success) {
+        this.departments = response.departments || [];
+      } else {
+        this.error = response.message || 'Failed to load departments';
+        this.departments = [];
       }
+    } catch (error: any) {
+      console.error('Error loading departments:', error);
+      this.error = error.error?.message || 'Failed to load departments';
+      this.departments = [];
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async loadUsers() {
+    try {
+      const response = await firstValueFrom(this.apiService.getUsers());
+      
+      if (response.success) {
+        this.allUsers = response.users || [];
+        this.updateUnassignedUsers();
+      }
+    } catch (error: any) {
+      console.error('Error loading users:', error);
+    }
+  }
+
+  updateUnassignedUsers() {
+    // Get users without departments or with null department_id
+    this.unassignedUsers = this.allUsers.filter(u => !u.department_id);
+  }
+
+  async loadIncomes() {
+    this.loading = true;
+    this.error = null;
+    
+    try {
+      const response = await firstValueFrom(this.apiService.getBudgetIncomes());
+      
+      if (response.success) {
+        this.incomes = (response.incomes || []).map((inc: any) => ({
+          id: inc.id,
+          description: inc.description,
+          amount: parseFloat(inc.amount),
+          date: inc.date
+        }));
+      } else {
+        this.error = response.message || 'Failed to load incomes';
+        this.incomes = [];
+      }
+    } catch (error: any) {
+      console.error('Error loading incomes:', error);
+      this.error = error.error?.message || 'Failed to load incomes';
+      this.incomes = [];
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async loadExpenses() {
+    this.loading = true;
+    this.error = null;
+    
+    try {
+      const response = await firstValueFrom(this.apiService.getBudgetExpenses());
+      
+      if (response.success) {
+        this.expenses = (response.expenses || []).map((exp: any) => ({
+          id: exp.id,
+          description: exp.description,
+          amount: parseFloat(exp.amount),
+          category: exp.category,
+          department: exp.department || '',
+          date: exp.date
+        }));
+        
+        // Update department view status from backend response
+        if (response.is_department_view !== undefined) {
+          this.isDepartmentView = response.is_department_view;
+        }
+        if (response.user_department) {
+          this.userDepartmentName = response.user_department;
+        }
+      } else {
+        this.error = response.message || 'Failed to load expenses';
+        this.expenses = [];
+      }
+    } catch (error: any) {
+      console.error('Error loading expenses:', error);
+      this.error = error.error?.message || 'Failed to load expenses';
+      this.expenses = [];
+    } finally {
+      this.loading = false;
+      this.updateCharts();
     }
   }
 
@@ -74,69 +236,159 @@ export class Budget implements AfterViewInit {
     this.updateCharts();
   }
 
-  addIncome() {
+  async addIncome() {
     if (!this.newIncome.description || !this.newIncome.amount || !this.newIncome.date) {
       return;
     }
 
-    const income: Income = {
-      id: this.incomeCounter++,
-      description: this.newIncome.description.trim(),
-      amount: Number(this.newIncome.amount),
-      date: this.newIncome.date
-    };
+    this.loading = true;
+    this.error = null;
 
-    this.incomes.push(income);
-    this.saveIncomes();
-    
-    this.newIncome = {
-      description: '',
-      amount: null,
-      date: new Date().toISOString().substring(0, 10)
-    };
+    try {
+      const response = await firstValueFrom(
+        this.apiService.createBudgetIncome({
+          description: this.newIncome.description.trim(),
+          amount: Number(this.newIncome.amount),
+          date: this.newIncome.date
+        })
+      );
 
-    this.updateCharts();
+      if (response.success) {
+        this.newIncome = {
+          description: '',
+          amount: null,
+          date: new Date().toISOString().substring(0, 10)
+        };
+        await this.loadIncomes();
+        this.updateCharts();
+      } else {
+        this.error = response.message || 'Failed to create income record';
+      }
+    } catch (error: any) {
+      console.error('Error creating income:', error);
+      this.error = error.error?.message || 'Failed to create income record';
+    } finally {
+      this.loading = false;
+    }
   }
 
-  deleteIncome(id: number) {
-    this.incomes = this.incomes.filter(i => i.id !== id);
-    this.saveIncomes();
-    this.updateCharts();
-  }
-
-  addExpense() {
-    if (!this.newExpense.description || !this.newExpense.amount || 
-        !this.newExpense.category || !this.newExpense.department || !this.newExpense.date) {
+  async deleteIncome(id: number) {
+    if (!confirm('Are you sure you want to delete this income record?')) {
       return;
     }
 
-    const expense: Expense = {
-      id: this.expenseCounter++,
-      description: this.newExpense.description.trim(),
-      amount: Number(this.newExpense.amount),
-      category: this.newExpense.category,
-      department: this.newExpense.department,
-      date: this.newExpense.date
-    };
+    this.loading = true;
+    this.error = null;
 
-    this.expenses.push(expense);
-    this.saveExpenses();
-    
-    this.newExpense = {
-      description: '',
-      amount: null,
-      category: '',
-      department: '',
-      date: new Date().toISOString().substring(0, 10)
-    };
+    try {
+      const response = await firstValueFrom(
+        this.apiService.deleteBudgetIncome(id)
+      );
 
-    this.updateCharts();
+      if (response.success) {
+        await this.loadIncomes();
+        this.updateCharts();
+      } else {
+        this.error = response.message || 'Failed to delete income record';
+      }
+    } catch (error: any) {
+      console.error('Error deleting income:', error);
+      this.error = error.error?.message || 'Failed to delete income record';
+    } finally {
+      this.loading = false;
+    }
   }
 
-  deleteExpense(id: number) {
-    this.expenses = this.expenses.filter(e => e.id !== id);
-    this.saveExpenses();
-    this.updateCharts();
+  async addExpense() {
+    if (!this.newExpense.description || !this.newExpense.amount || 
+        !this.newExpense.category || !this.newExpense.date) {
+      return;
+    }
+
+    // If user has a department and is not admin, automatically use their department
+    // Admin can select any department
+    let departmentId: number | null = null;
+    
+    if (this.userDepartmentId && !this.isAdmin) {
+      // Non-admin user with department - use their department automatically
+      departmentId = this.userDepartmentId;
+    } else if (this.isAdmin) {
+      // Admin can select department
+      if (!this.newExpense.department) {
+        this.error = 'Please select a department';
+        return;
+      }
+      const department = this.departments.find(d => d.name === this.newExpense.department);
+      if (!department) {
+        this.error = 'Please select a valid department';
+        return;
+      }
+      departmentId = department.id;
+    } else {
+      this.error = 'Unable to determine department';
+      return;
+    }
+
+    this.loading = true;
+    this.error = null;
+
+    try {
+      const response = await firstValueFrom(
+        this.apiService.createBudgetExpense({
+          description: this.newExpense.description.trim(),
+          amount: Number(this.newExpense.amount),
+          category: this.newExpense.category,
+          department_id: departmentId,
+          date: this.newExpense.date
+        })
+      );
+
+      if (response.success) {
+        this.newExpense = {
+          description: '',
+          amount: null,
+          category: '',
+          department: '',
+          date: new Date().toISOString().substring(0, 10)
+        };
+        await this.loadExpenses();
+        this.updateCharts();
+      } else {
+        this.error = response.message || 'Failed to create expense record';
+      }
+    } catch (error: any) {
+      console.error('Error creating expense:', error);
+      this.error = error.error?.message || 'Failed to create expense record';
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  async deleteExpense(id: number) {
+    if (!confirm('Are you sure you want to delete this expense record?')) {
+      return;
+    }
+
+    this.loading = true;
+    this.error = null;
+
+    try {
+      const response = await firstValueFrom(
+        this.apiService.deleteBudgetExpense(id)
+      );
+
+      if (response.success) {
+        await this.loadExpenses();
+        this.updateCharts();
+      } else {
+        this.error = response.message || 'Failed to delete expense record';
+      }
+    } catch (error: any) {
+      console.error('Error deleting expense:', error);
+      this.error = error.error?.message || 'Failed to delete expense record';
+    } finally {
+      this.loading = false;
+    }
   }
 
   getTotalIncome(): number {
@@ -151,12 +403,109 @@ export class Budget implements AfterViewInit {
     return this.getTotalIncome() - this.getTotalExpenses();
   }
 
-  saveIncomes() {
-    localStorage.setItem('budget_incomes', JSON.stringify(this.incomes));
+  // Department Management (Admin only)
+  openDepartmentModal() {
+    this.newDepartment = {
+      name: '',
+      description: '',
+      budget: 0
+    };
+    this.showDepartmentModal = true;
   }
 
-  saveExpenses() {
-    localStorage.setItem('budget_expenses', JSON.stringify(this.expenses));
+  closeDepartmentModal() {
+    this.showDepartmentModal = false;
+    this.newDepartment = {
+      name: '',
+      description: '',
+      budget: 0
+    };
+  }
+
+  async createDepartment() {
+    if (!this.newDepartment.name.trim()) {
+      alert('Department name is required');
+      return;
+    }
+
+    this.loading = true;
+    this.error = null;
+
+    try {
+      const response = await firstValueFrom(
+        this.apiService.createDepartment({
+          name: this.newDepartment.name.trim(),
+          description: this.newDepartment.description.trim() || null,
+          budget: this.newDepartment.budget || 0
+        })
+      );
+
+      if (response.success) {
+        this.closeDepartmentModal();
+        await this.loadDepartments();
+        // Update expense dropdown to include new department
+        if (this.newExpense.department === '') {
+          // Optionally set the new department as selected
+        }
+      } else {
+        this.error = response.message || 'Failed to create department';
+      }
+    } catch (error: any) {
+      console.error('Error creating department:', error);
+      this.error = error.error?.message || 'Failed to create department';
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  // User Assignment (Admin only)
+  openUserAssignmentModal(departmentId: number) {
+    this.selectedDepartmentId = departmentId;
+    this.updateUnassignedUsers();
+    this.showUserAssignmentModal = true;
+  }
+
+  closeUserAssignmentModal() {
+    this.showUserAssignmentModal = false;
+    this.selectedDepartmentId = null;
+  }
+
+  async assignUserToDepartment(userId: number) {
+    if (!this.selectedDepartmentId) {
+      return;
+    }
+
+    this.loading = true;
+    this.error = null;
+
+    try {
+      const response = await firstValueFrom(
+        this.apiService.assignUserToDepartment(this.selectedDepartmentId, userId)
+      );
+
+      if (response.success) {
+        await this.loadUsers();
+        await this.loadDepartments();
+        this.updateUnassignedUsers();
+      } else {
+        this.error = response.message || 'Failed to assign user';
+      }
+    } catch (error: any) {
+      console.error('Error assigning user:', error);
+      this.error = error.error?.message || 'Failed to assign user';
+    } finally {
+      this.loading = false;
+    }
+  }
+
+  getUsersInDepartment(departmentId: number): User[] {
+    return this.allUsers.filter(u => u.department_id === departmentId);
+  }
+
+  getDepartmentName(departmentId: number | null): string {
+    if (!departmentId) return '';
+    const dept = this.departments.find(d => d.id === departmentId);
+    return dept?.name || '';
   }
 
   updateCharts() {
@@ -188,8 +537,13 @@ export class Budget implements AfterViewInit {
     const categories = Object.keys(categoryData);
     const categoryAmounts = categories.map(c => categoryData[c]);
 
-    // Default data if empty
-    const defaultDepts = ['HR', 'IT', 'Admin', 'Engineering'];
+    // Use actual departments from API if available, otherwise use default
+    const departmentNames = this.departments.length > 0 
+      ? this.departments.map(d => d.name)
+      : departments.length > 0 
+        ? departments 
+        : ['HR', 'IT', 'Admin', 'Engineering'];
+    
     const defaultCategories = ['Salaries', 'Equipment', 'Training', 'Utilities'];
     const defaultDeptAmounts = [1500, 2300, 1800, 3100];
     const defaultCategoryAmounts = [5000, 2000, 1200, 800];
@@ -198,7 +552,7 @@ export class Budget implements AfterViewInit {
     this.deptChart = new Chart('deptChart', {
       type: 'bar',
       data: {
-        labels: departments.length > 0 ? departments : defaultDepts,
+        labels: departments.length > 0 ? departments : departmentNames.slice(0, 4),
         datasets: [{
           label: 'Expenses (EGP)',
           data: deptAmounts.length > 0 ? deptAmounts : defaultDeptAmounts,

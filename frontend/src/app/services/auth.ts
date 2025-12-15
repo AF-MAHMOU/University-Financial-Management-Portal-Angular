@@ -1,96 +1,188 @@
+import { Injectable, inject } from '@angular/core';
+import { Router } from '@angular/router';
 import { StorageService } from './storage';
+import { ApiService } from './api.service';
+import { firstValueFrom } from 'rxjs';
 
+@Injectable({
+  providedIn: 'root'
+})
 export class AuthService {
-  private storage = new StorageService();
-  private readonly TOKEN_COOKIE_NAME = 'uas_auth_token';
-  private readonly TOKEN_EXPIRY_DAYS = 7; // Token expires in 7 days
+  private storage = inject(StorageService);
+  private apiService = inject(ApiService);
+  private router = inject(Router);
+  private readonly TOKEN_STORAGE_KEY = 'uas_token_data';
+  private readonly USER_STORAGE_KEY = 'uas_user_data';
+  private currentUser: any = null;
 
-  // Generate a unique auth token
-  private generateToken(): string {
-    const timestamp = Date.now();
-    const random = Math.random().toString(36).substring(2, 15);
-    return `${timestamp}-${random}`;
-  }
+  // Login using API
+  async login(username: string, password: string): Promise<{ success: boolean; message?: string; user?: any }> {
+    try {
+      const response = await firstValueFrom(this.apiService.login({ username, password }));
+      
+      if (response.success && response.token) {
+        // Store token
+        this.storage.set(this.TOKEN_STORAGE_KEY, {
+          token: response.token,
+          username: response.user.username,
+          timestamp: Date.now()
+        });
 
-  // Set cookie helper
-  private setCookie(name: string, value: string, days: number): void {
-    const expires = new Date();
-    expires.setTime(expires.getTime() + days * 24 * 60 * 60 * 1000);
-    document.cookie = `${name}=${value}; expires=${expires.toUTCString()}; path=/; SameSite=Lax`;
-  }
+        // Store user data
+        this.storage.set(this.USER_STORAGE_KEY, response.user);
+        this.currentUser = response.user;
 
-  // Get cookie helper
-  private getCookie(name: string): string {
-    const value = `; ${document.cookie}`;
-    const parts = value.split(`; ${name}=`);
-    if (parts.length === 2) {
-      return parts.pop()?.split(';').shift() || '';
+        // Set role cookie for backward compatibility
+        this.setCookie('uas_role', response.user.role, 7);
+
+        return { success: true, user: response.user };
+      }
+
+      return { success: false, message: response.message || 'Login failed' };
+    } catch (error: any) {
+      console.error('Login error:', error);
+      console.error('Error response:', error.error);
+      
+      return {
+        success: false,
+        message: error.error?.message || error.error?.errors || 'Login failed. Please try again.'
+      };
     }
-    return '';
   }
 
-  // Delete cookie helper
-  private deleteCookie(name: string): void {
-    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
+  // Register using API
+  async register(userData: any): Promise<{ success: boolean; message?: string; user?: any; errors?: any }> {
+    try {
+      console.log('Making API call to register endpoint...');
+      const response = await firstValueFrom(this.apiService.register(userData));
+      console.log('API Response received:', response);
+      
+      if (response.success) {
+        // If user is approved, store token and user data
+        if (response.token && response.user.status === 'approved') {
+          this.storage.set(this.TOKEN_STORAGE_KEY, {
+            token: response.token,
+            username: response.user.username,
+            timestamp: Date.now()
+          });
+          this.storage.set(this.USER_STORAGE_KEY, response.user);
+          this.currentUser = response.user;
+          this.setCookie('uas_role', response.user.role, 7);
+        }
+
+        return {
+          success: true,
+          message: response.message,
+          user: response.user
+        };
+      }
+
+      return { 
+        success: false, 
+        message: response.message || 'Registration failed',
+        errors: response.errors
+      };
+    } catch (error: any) {
+      console.error('Registration error:', error);
+      console.error('Error response:', error.error);
+      
+      // Extract validation errors
+      let errorMessage = 'Registration failed. Please try again.';
+      let errors = null;
+      
+      if (error.error) {
+        if (error.error.errors) {
+          // Laravel validation errors
+          errors = error.error.errors;
+          const firstError = Object.values(error.error.errors)[0];
+          errorMessage = Array.isArray(firstError) ? firstError[0] : String(firstError);
+        } else if (error.error.message) {
+          errorMessage = error.error.message;
+        }
+      }
+      
+      return {
+        success: false,
+        message: errorMessage,
+        errors: errors || error.error?.errors
+      };
+    }
   }
 
-  // Start a login session with token
+  // Start session (for backward compatibility - now uses API login)
   startSession(username: string, userData: any): void {
-    const token = this.generateToken();
-    
-    // Store token in cookie
-    this.setCookie(this.TOKEN_COOKIE_NAME, token, this.TOKEN_EXPIRY_DAYS);
-    
-    // Store token and username mapping in localStorage
-    const tokenData = {
-      token,
-      username,
-      timestamp: Date.now()
-    };
-    this.storage.set('uas_token_data', tokenData);
-    
-    // Store user data
-    this.storage.set('uas_user_data', userData);
-    
-    // Keep session flag for backward compatibility
-    this.storage.set('uas_session', username);
+    // This method is kept for backward compatibility but should use login() instead
+    this.storage.set(this.USER_STORAGE_KEY, userData);
+    this.currentUser = userData;
   }
 
-  // Get auth token from cookie
-  getAuthToken(): string {
-    return this.getCookie(this.TOKEN_COOKIE_NAME);
+  // Get auth token from storage
+  getAuthToken(): string | null {
+    const tokenData = this.storage.get(this.TOKEN_STORAGE_KEY);
+    return tokenData?.token || null;
   }
 
   // Get username from token
   getUsernameFromToken(): string | null {
-    const tokenData = this.storage.get('uas_token_data');
-    if (!tokenData) return null;
-    
-    const token = this.getAuthToken();
-    if (!token || tokenData.token !== token) {
-      return null;
-    }
-    
-    return tokenData.username || null;
+    const tokenData = this.storage.get(this.TOKEN_STORAGE_KEY);
+    return tokenData?.username || null;
   }
 
-  // Check if user is logged in (using token)
+  // Check if user is logged in
   isLoggedIn(): boolean {
     const token = this.getAuthToken();
-    if (!token) return false;
-    
-    const tokenData = this.storage.get('uas_token_data');
-    if (!tokenData || tokenData.token !== token) {
-      return false;
-    }
-    
-    return true;
+    return !!token;
   }
 
-  // End session and clear all auth data
-  logout(): void {
+  // Get current user (from cache or API)
+  getUser(): any {
+    if (this.currentUser) {
+      return this.currentUser;
+    }
+
+    const cachedUser = this.storage.get(this.USER_STORAGE_KEY);
+    if (cachedUser) {
+      this.currentUser = cachedUser;
+      return cachedUser;
+    }
+
+    return null;
+  }
+
+  // Fetch current user from API
+  async fetchCurrentUser(): Promise<any> {
+    if (!this.isLoggedIn()) {
+      return null;
+    }
+
+    try {
+      const response = await firstValueFrom(this.apiService.getMe());
+      if (response.success && response.user) {
+        this.storage.set(this.USER_STORAGE_KEY, response.user);
+        this.currentUser = response.user;
+        return response.user;
+      }
+    } catch (error) {
+      // Token might be invalid, clear session
+      this.logout();
+    }
+
+    return null;
+  }
+
+  // Logout
+  async logout(): Promise<void> {
+    try {
+      // Call API logout
+      if (this.isLoggedIn()) {
+        await firstValueFrom(this.apiService.logout());
+      }
+    } catch (error) {
+      // Continue with local cleanup even if API call fails
+    }
+
     // Clear token cookie
-    this.deleteCookie(this.TOKEN_COOKIE_NAME);
+    this.deleteCookie('uas_auth_token');
     
     // Clear all auth-related cookies
     this.deleteCookie('uas_role');
@@ -99,32 +191,30 @@ export class AuthService {
     
     // Clear localStorage
     this.storage.remove('uas_session');
-    this.storage.remove('uas_token_data');
-    this.storage.remove('uas_user_data');
+    this.storage.remove(this.TOKEN_STORAGE_KEY);
+    this.storage.remove(this.USER_STORAGE_KEY);
     
     // Clear sessionStorage
     sessionStorage.removeItem('uas_session');
     sessionStorage.clear();
+
+    this.currentUser = null;
   }
 
   // Save user details
   saveUser(userData: any): void {
-    this.storage.set('uas_user_data', userData);
-  }
-
-  // Retrieve saved user details
-  getUser(): any {
-    return this.storage.get('uas_user_data');
+    this.storage.set(this.USER_STORAGE_KEY, userData);
+    this.currentUser = userData;
   }
 
   // Get current logged-in username
   getCurrentUsername(): string | null {
-    return this.getUsernameFromToken();
+    const user = this.getUser();
+    return user?.username || this.getUsernameFromToken();
   }
 
   // Get current user role
   getCurrentUserRole(): string | null {
-    // First try to get from stored user data
     const user = this.getUser();
     if (user && user.role) {
       return user.role;
@@ -136,16 +226,26 @@ export class AuthService {
       return roleCookie;
     }
     
-    // Fallback: check from users list
-    const username = this.getCurrentUsername();
-    if (username) {
-      const users = JSON.parse(localStorage.getItem('uas_users') || '[]');
-      const foundUser = users.find((u: any) => u.username === username);
-      if (foundUser && foundUser.role) {
-        return foundUser.role;
-      }
-    }
-    
     return null;
+  }
+
+  // Cookie helpers
+  private setCookie(name: string, value: string, days: number): void {
+    const expires = new Date();
+    expires.setTime(expires.getTime() + days * 24 * 60 * 60 * 1000);
+    document.cookie = `${name}=${value}; expires=${expires.toUTCString()}; path=/; SameSite=Lax`;
+  }
+
+  private getCookie(name: string): string {
+    const value = `; ${document.cookie}`;
+    const parts = value.split(`; ${name}=`);
+    if (parts.length === 2) {
+      return parts.pop()?.split(';').shift() || '';
+    }
+    return '';
+  }
+
+  private deleteCookie(name: string): void {
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
   }
 }
